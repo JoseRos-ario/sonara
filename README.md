@@ -1,20 +1,35 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# SONARA
 
-# Run and deploy your AI Studio app
+> Modern desktop-grade music player & audio studio with a 10-band EQ, real-time frequency visualizers, Spotify integration, and customizable themes. *FULLY VIBE-CODED*
 
-This contains everything you need to run your app locally.
+SONARA is a full-stack music workstation built with React, TypeScript, Vite, and Express (running on Bun). It combines a customizable studio UI with a Web Audio API processing engine, real-time FFT visualizers, live synced lyrics, and Spotify OAuth PKCE / Web Playback SDK integration.
 
-View your app in AI Studio: https://ai.studio/apps/ce36a155-f907-41f5-b1ba-56fc1b63d7d6
+---
 
-## Run Locally
+## Features
 
-**Prerequisites:**  Node.js
+- **10-Band Parametric Equalizer (`sonaraAudioEngine`):** Real-time Web Audio API frequency shaping with macro controls and custom EQ profiles.
+- **Real-Time Audio Visualizer:** 9 visualizer modes driven by live FFT spectrum analysis with lyric synesthesia effects.
+- **Spotify Integration:** OAuth PKCE authentication, Spotify Connect device switching, in-browser Web Playback SDK streaming, and library/playlist syncing.
+- **Synced Lyrics & Offset Calibration:** Time-synced lyric display with per-track timing offset adjustments.
+- **Customizable Themes & Layouts:** Multiple player layouts, theme presets, and custom JSON theme support persisted locally and synced via Firebase.
+- **Persistent Queue & Listening History:** Drag-and-drop queue reordering, shuffle/repeat modes, and session tracking.
 
+---
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## Tech Stack
+
+- **Runtime & Package Manager:** [Bun](https://bun.sh/) (Node.js compatible)
+- **Frontend:** React, TypeScript, Vite, Tailwind CSS
+- **Backend:** Express (`server.ts`)
+- **Audio & Streaming:** Web Audio API, Spotify Web Playback SDK & Web API
+- **Auth & Cloud Sync:** Firebase
+
+---
+
+## Getting Started
+
+### 1. Clone the Repository
+```bash
+git clone [https://github.com/JoseRos-ario/sonara.git](https://github.com/JoseRos-ario/sonara.git)
+cd sonara
