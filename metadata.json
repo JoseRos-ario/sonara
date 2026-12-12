@@ -1,0 +1,6 @@
+{
+  "name": "SONARA",
+  "description": "Immersive, customizable music streaming companion with Spotify OAuth 2.0 PKCE integration, real-time synchronized lyrics, visualizers, custom equalizer, and cloud-synced themes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

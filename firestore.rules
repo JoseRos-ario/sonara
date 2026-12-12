@@ -1,0 +1,301 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // Validation Blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'activeThemeId', 'preferences', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'bio',
+          'avatarUrl',
+          'favoriteGenres',
+          'favoriteArtists',
+          'activeThemeId',
+          'preferences',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 280))
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 512))
+        && (!('favoriteGenres' in data) || isBoundedStringList(data.favoriteGenres, 10))
+        && (!('favoriteArtists' in data) || isBoundedStringList(data.favoriteArtists, 12))
+        && data.activeThemeId is string && data.activeThemeId.size() >= 1 && data.activeThemeId.size() <= 64
+        && data.activeThemeId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.preferences is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomTheme(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'mode',
+          'accentColor',
+          'bgColor',
+          'surfaceColor',
+          'glassOpacity',
+          'blurIntensity',
+          'cornerRadius',
+          'cardShape',
+          'fontFamily',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'mode',
+          'accentColor',
+          'bgColor',
+          'surfaceColor',
+          'glassOpacity',
+          'blurIntensity',
+          'cornerRadius',
+          'cardShape',
+          'fontFamily',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.mode in ['dark', 'light', 'amoled']
+        && isHexColor(data.accentColor)
+        && isHexColor(data.bgColor)
+        && isHexColor(data.surfaceColor)
+        && data.glassOpacity is number && data.glassOpacity >= 0 && data.glassOpacity <= 1
+        && data.blurIntensity is number && data.blurIntensity >= 0 && data.blurIntensity <= 32
+        && data.cornerRadius is number && data.cornerRadius >= 0 && data.cornerRadius <= 28
+        && data.cardShape in ['sharp', 'balanced', 'soft']
+        && data.fontFamily in ['jakarta', 'outfit', 'fraunces', 'mono']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEqProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'bands', 'bass', 'mids', 'treble', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'bands', 'bass', 'mids', 'treble', 'createdAt', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.bands is list && data.bands.size() == 10 && data.bands[0] is number
+        && data.bass is number && data.bass >= -12 && data.bass <= 12
+        && data.mids is number && data.mids >= -12 && data.mids <= 12
+        && data.treble is number && data.treble >= -12 && data.treble <= 12
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomCollection(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'trackIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'description', 'trackIds', 'createdAt', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && (!('description' in data) || (data.description is string && data.description.size() <= 240))
+        && isBoundedStringList(data.trackIds, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Users collection (strictly owner-isolated)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'bio',
+            'avatarUrl',
+            'favoriteGenres',
+            'favoriteArtists',
+            'updatedAt'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'activeThemeId',
+            'preferences',
+            'updatedAt'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'bio',
+            'avatarUrl',
+            'favoriteGenres',
+            'favoriteArtists',
+            'activeThemeId',
+            'preferences',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(userId) && isVerifiedOwner(userId);
+
+      // Subcollection: Custom Themes
+      match /themes/{themeId} {
+        allow get: if isValidId(userId) && isValidId(themeId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(themeId)
+          && isVerifiedOwner(userId)
+          && isValidCustomTheme(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isValidId(userId)
+          && isValidId(themeId)
+          && isVerifiedOwner(userId)
+          && isValidCustomTheme(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'mode',
+            'accentColor',
+            'bgColor',
+            'surfaceColor',
+            'glassOpacity',
+            'blurIntensity',
+            'cornerRadius',
+            'cardShape',
+            'fontFamily',
+            'updatedAt'
+          ])
+          && parentUserExists(userId);
+
+        allow delete: if isValidId(userId) && isValidId(themeId) && isVerifiedOwner(userId) && parentUserExists(userId);
+      }
+
+      // Subcollection: EQ Profiles
+      match /eqProfiles/{profileId} {
+        allow get: if isValidId(userId) && isValidId(profileId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(profileId)
+          && isVerifiedOwner(userId)
+          && isValidEqProfile(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isValidId(userId)
+          && isValidId(profileId)
+          && isVerifiedOwner(userId)
+          && isValidEqProfile(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'bands',
+            'bass',
+            'mids',
+            'treble',
+            'updatedAt'
+          ])
+          && parentUserExists(userId);
+
+        allow delete: if isValidId(userId) && isValidId(profileId) && isVerifiedOwner(userId) && parentUserExists(userId);
+      }
+
+      // Subcollection: Custom Collections
+      match /collections/{collectionId} {
+        allow get: if isValidId(userId) && isValidId(collectionId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(collectionId)
+          && isVerifiedOwner(userId)
+          && isValidCustomCollection(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isValidId(userId)
+          && isValidId(collectionId)
+          && isVerifiedOwner(userId)
+          && isValidCustomCollection(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'description',
+            'trackIds',
+            'updatedAt'
+          ])
+          && parentUserExists(userId);
+
+        allow delete: if isValidId(userId) && isValidId(collectionId) && isVerifiedOwner(userId) && parentUserExists(userId);
+      }
+    }
+  }
+}

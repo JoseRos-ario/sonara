@@ -1,0 +1,226 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "SONARA listener profile and cross-device workspace preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the profile owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Public display name inside SONARA."
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 280,
+          "description": "Short listener biography."
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Avatar image path or HTTPS URL."
+        },
+        "favoriteGenres": {
+          "type": "array",
+          "description": "Up to 10 favorite music genres."
+        },
+        "favoriteArtists": {
+          "type": "array",
+          "description": "Up to 12 favorite artists."
+        },
+        "activeThemeId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "preferences": {
+          "type": "object",
+          "description": "Serialized UI, player, lyrics, audio, and visualizer configuration."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "activeThemeId", "preferences", "createdAt", "updatedAt"]
+    },
+    "CustomTheme": {
+      "title": "CustomTheme",
+      "description": "User-saved SONARA visual theme preset.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["dark", "light", "amoled"]
+        },
+        "accentColor": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "bgColor": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "surfaceColor": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "glassOpacity": {
+          "type": "number"
+        },
+        "blurIntensity": {
+          "type": "number"
+        },
+        "cornerRadius": {
+          "type": "number"
+        },
+        "cardShape": {
+          "type": "string",
+          "enum": ["sharp", "balanced", "soft"]
+        },
+        "fontFamily": {
+          "type": "string",
+          "enum": ["jakarta", "outfit", "fraunces", "mono"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "mode",
+        "accentColor",
+        "bgColor",
+        "surfaceColor",
+        "glassOpacity",
+        "blurIntensity",
+        "cornerRadius",
+        "cardShape",
+        "fontFamily",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EqProfile": {
+      "title": "EqProfile",
+      "description": "Custom 10-band equalizer profile saved by the listener.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "bands": {
+          "type": "array",
+          "description": "10 equalizer gain values in dB (-12 to +12)."
+        },
+        "bass": {
+          "type": "number"
+        },
+        "mids": {
+          "type": "number"
+        },
+        "treble": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "bands", "bass", "mids", "treble", "createdAt", "updatedAt"]
+    },
+    "CustomCollection": {
+      "title": "CustomCollection",
+      "description": "User-curated playlist or track collection in SONARA.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "trackIds": {
+          "type": "array",
+          "description": "Up to 100 track IDs in collection order."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "trackIds", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only listener profile and synced preferences."
+    },
+    "/users/{userId}/themes/{themeId}": {
+      "schema": { "$ref": "#/entities/CustomTheme" },
+      "description": "Owner-only custom themes saved by the listener."
+    },
+    "/users/{userId}/eqProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/EqProfile" },
+      "description": "Owner-only saved equalizer profiles."
+    },
+    "/users/{userId}/collections/{collectionId}": {
+      "schema": { "$ref": "#/entities/CustomCollection" },
+      "description": "Owner-only saved custom collections and queues."
+    }
+  }
+}
