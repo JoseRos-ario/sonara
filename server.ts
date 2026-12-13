@@ -17,22 +17,10 @@ import {
   saveSpotifySession,
   type SpotifySessionEntry,
 } from './server/oauthHelpers.ts';
-import {
-  APPLE_SESSION_COOKIE_NAME,
-  deleteAppleSession,
-  getAppleMusicCredentials,
-  getAppleSession,
-  getCachedAppleDeveloperToken,
-  isSafeAppleMusicLibraryPath,
-  saveAppleSession,
-  upgradeAppleArtworkUrl,
-} from './server/appleMusicHelpers.ts';
 
 const SPOTIFY_AUTHORIZE_URL = 'https://accounts.spotify.com/authorize';
 const SPOTIFY_TOKEN_URL = 'https://accounts.spotify.com/api/token';
 const SPOTIFY_API_BASE = 'https://api.spotify.com/v1';
-const APPLE_MUSIC_API_BASE = 'https://api.music.apple.com/v1';
-const ITUNES_API_BASE = 'https://itunes.apple.com';
 
 const SPOTIFY_SCOPES = [
   'user-read-email',
@@ -799,8 +787,8 @@ app.get('/api/artist/popular-tracks', async (req, res) => {
 
   const artistLower = artistName.toLowerCase();
 
-  // 1. Apple Music / iTunes rank signal (sorted by Apple popularity)
-  const fetchAppleRankings = async () => {
+  // 1. Public chart ranking signal
+  const fetchChartRankings = async () => {
     try {
       const params = new URLSearchParams({
         term: artistName,
@@ -835,7 +823,6 @@ app.get('/api/artist/popular-tracks', async (req, res) => {
           year: item.releaseDate ? Number(item.releaseDate.slice(0, 4)) || 2025 : 2025,
           genre: item.primaryGenreName || 'Pop',
           previewUrl: item.previewUrl || undefined,
-          appleMusicId: item.trackId ? String(item.trackId) : undefined,
           score: Math.max(20, 100 - idx * 4),
         }));
     } catch {
@@ -959,17 +946,17 @@ app.get('/api/artist/popular-tracks', async (req, res) => {
     }
   };
 
-  const [appleList, youtubeList, spotifyList] = await Promise.all([
-    fetchAppleRankings(),
+  const [chartList, youtubeList, spotifyList] = await Promise.all([
+    fetchChartRankings(),
     fetchYouTubeRankings(),
     fetchSpotifyRankings(),
   ]);
 
-  // Merge and average scores across Spotify, Apple Music, and YouTube Music
+  // Merge and average scores across ranking signals
   type Bucket = {
     key: string;
     spotify?: (typeof spotifyList)[number];
-    apple?: (typeof appleList)[number];
+    chart?: (typeof chartList)[number];
     youtubeScore?: number;
   };
 
@@ -983,11 +970,11 @@ app.get('/api/artist/popular-tracks', async (req, res) => {
     buckets.set(key, b);
   }
 
-  for (const item of appleList) {
+  for (const item of chartList) {
     const key = normalizeTitle(item.title);
     if (!key) continue;
     const b = buckets.get(key) || { key };
-    if (!b.apple || item.score > b.apple.score) b.apple = item;
+    if (!b.chart || item.score > b.chart.score) b.chart = item;
     buckets.set(key, b);
   }
 
@@ -1009,9 +996,9 @@ app.get('/api/artist/popular-tracks', async (req, res) => {
         scores.push(b.spotify.score);
         sources.push('Spotify');
       }
-      if (b.apple) {
-        scores.push(b.apple.score);
-        sources.push('Apple Music');
+      if (b.chart) {
+        scores.push(b.chart.score);
+        sources.push('Charts');
       }
       if (typeof b.youtubeScore === 'number') {
         scores.push(b.youtubeScore);
@@ -1019,33 +1006,31 @@ app.get('/api/artist/popular-tracks', async (req, res) => {
       }
 
       const avgScore = scores.reduce((sum, s) => sum + s, 0) / Math.max(1, scores.length);
-      // Consensus bonus when a song ranks across 2 or 3 platforms simultaneously
       const consensusBonus = (sources.length - 1) * 12;
       const finalScore = Math.round(avgScore + consensusBonus);
 
-      const base = b.spotify || b.apple;
+      const base = b.spotify || b.chart;
       if (!base) return null;
 
       return {
-        id: b.spotify?.id || `am-${b.apple?.appleMusicId || b.key}`,
-        title: b.spotify?.title || b.apple?.title || b.key,
-        artist: b.spotify?.artist || b.apple?.artist || artistName,
+        id: b.spotify?.id || `sp-chart-${b.key}`,
+        title: b.spotify?.title || b.chart?.title || b.key,
+        artist: b.spotify?.artist || b.chart?.artist || artistName,
         artistId: b.spotify?.artistId || `art-${artistLower.replace(/\s+/g, '-')}`,
-        album: b.spotify?.album || b.apple?.album || 'Single',
+        album: b.spotify?.album || b.chart?.album || 'Single',
         albumId: b.spotify?.albumId || `alb-${b.key}`,
-        artworkUrl: b.spotify?.artworkUrl || b.apple?.artworkUrl || '',
+        artworkUrl: b.spotify?.artworkUrl || b.chart?.artworkUrl || '',
         accentHex: '#FF4D00',
-        durationSec: b.spotify?.durationSec || b.apple?.durationSec || 180,
-        year: b.spotify?.year || b.apple?.year || 2025,
+        durationSec: b.spotify?.durationSec || b.chart?.durationSec || 180,
+        year: b.spotify?.year || b.chart?.year || 2025,
         bpm: 110,
-        genre: b.apple?.genre || 'Pop',
+        genre: b.chart?.genre || 'Pop',
         mood: 'Focus',
         decade: '2020s',
-        bitrateLabel: b.spotify ? 'Spotify Stream' : 'Apple Music AAC',
+        bitrateLabel: 'Spotify Stream',
         spotifyUri: b.spotify?.spotifyUri,
-        appleMusicId: b.apple?.appleMusicId,
-        previewUrl: b.apple?.previewUrl,
-        source: b.spotify ? ('spotify' as const) : ('apple' as const),
+        previewUrl: b.chart?.previewUrl,
+        source: 'spotify' as const,
         consensusScore: finalScore,
         platformCount: sources.length,
         platforms: sources,
@@ -1054,8 +1039,254 @@ app.get('/api/artist/popular-tracks', async (req, res) => {
     .filter((x): x is NonNullable<typeof x> => x !== null)
     .sort((a, b) => b.consensusScore - a.consensusScore);
 
-    
   res.json({ tracks: rankedTracks.slice(0, 15) });
+});
+
+// 6d. Combined Weekly / Monthly Top Songs Chart (YouTube Music US Charts + Top Songs Chart + Spotify enrichment)
+app.get('/api/charts/weekly', async (req: Request, res: Response) => {
+  const period = req.query['period'] === 'month' ? 'month' : 'week';
+  const limit = period === 'month' ? 10 : 8;
+
+  const normalizeTitle = (raw: string) =>
+    raw
+      .toLowerCase()
+      .replace(/\((feat|ft|with|from|remaster|acoustic|live|radio|version|edit|mix)[^)]*\)/gi, '')
+      .replace(/\[(feat|ft|with|from|remaster|acoustic|live|radio|version|edit|mix)[^\]]*\]/gi, '')
+      .replace(/\s-\s*(single|ep|acoustic|live|remaster.*|version.*|remix.*)$/i, '')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  // 1. YouTube Music official US Top Songs weekly chart playlist
+  const fetchYouTubeCharts = async () => {
+    try {
+      const playlistId = 'PL4fGSI1pDJn6O1LS0XSdF3RyO0Rq_LDeI';
+      const r = await fetch(`https://www.youtube.com/playlist?list=${playlistId}`, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+          'Accept-Language': 'en-US,en;q=0.9',
+        },
+      });
+      if (!r.ok) return [];
+      const html = await r.text();
+      const match = html.match(/var ytInitialData = (\{.*?\});<\/script>/);
+      if (!match) return [];
+      const parsed = JSON.parse(match[1]);
+      const items =
+        parsed?.contents?.twoColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content
+          ?.sectionListRenderer?.contents?.[0]?.itemSectionRenderer?.contents?.[0]
+          ?.playlistVideoListRenderer?.contents || [];
+
+      const results: Array<{ title: string; artist: string; rank: number }> = [];
+      for (const entry of items) {
+        const vid = entry?.playlistVideoRenderer;
+        if (!vid?.title?.runs?.[0]?.text) continue;
+        const rawTitle: string = vid.title.runs[0].text;
+        const channel: string = (vid.shortBylineText?.runs?.[0]?.text || '')
+          .replace(/\s*-\s*Topic$/i, '')
+          .replace(/VEVO$/i, '')
+          .trim();
+
+        let artist = channel;
+        let title = rawTitle;
+        const dashMatch = rawTitle.match(/^([^-–:]+)\s*[-–:]\s*(.+)$/);
+        if (dashMatch) {
+          artist = dashMatch[1].trim();
+          title = dashMatch[2].trim();
+        }
+        title = title
+          .replace(/\((official|audio|video|lyric|lyrics|visualizer|hd|4k)[^)]*\)/gi, '')
+          .replace(/\[(official|audio|video|lyric|lyrics|visualizer|hd|4k)[^\]]*\]/gi, '')
+          .trim();
+
+        if (title) {
+          results.push({ title, artist: artist || 'Chart Artist', rank: results.length + 1 });
+        }
+        if (results.length >= 15) break;
+      }
+      return results;
+    } catch {
+      return [];
+    }
+  };
+
+  // 2. Public Top Songs RSS chart feed (correlates closely with Spotify/US weekly charts)
+  const fetchTopSongChart = async () => {
+    try {
+      const r = await fetch('https://itunes.apple.com/us/rss/topsongs/limit=15/json');
+      if (!r.ok) return [];
+      const data = (await r.json()) as {
+        feed?: {
+          entry?: Array<{
+            'im:name'?: { label?: string };
+            'im:artist'?: { label?: string };
+            'im:collection'?: { 'im:name'?: { label?: string } };
+            'im:image'?: Array<{ label?: string }>;
+            category?: { attributes?: { label?: string } };
+          }>;
+        };
+      };
+      return (data.feed?.entry || []).map((e, idx) => ({
+        rank: idx + 1,
+        title: e['im:name']?.label || '',
+        artist: e['im:artist']?.label || '',
+        album: e['im:collection']?.['im:name']?.label || 'Single',
+        artworkUrl: (e['im:image']?.[2]?.label || '').replace(/\d+x\d+bb/, '600x600bb'),
+        genre: e.category?.attributes?.label || 'Pop',
+      }));
+    } catch {
+      return [];
+    }
+  };
+
+  const [ytCharts, topChart] = await Promise.all([fetchYouTubeCharts(), fetchTopSongChart()]);
+
+  type ChartBucket = {
+    key: string;
+    title: string;
+    artist: string;
+    album: string;
+    artworkUrl: string;
+    genre: string;
+    ytRank?: number;
+    chartRank?: number;
+  };
+
+  const buckets = new Map<string, ChartBucket>();
+
+  for (const item of topChart) {
+    const key = normalizeTitle(item.title);
+    if (!key) continue;
+    buckets.set(key, {
+      key,
+      title: item.title,
+      artist: item.artist,
+      album: item.album,
+      artworkUrl: item.artworkUrl,
+      genre: item.genre,
+      chartRank: item.rank,
+    });
+  }
+
+  for (const item of ytCharts) {
+    const key = normalizeTitle(item.title);
+    if (!key) continue;
+    const existing = buckets.get(key);
+    if (existing) {
+      existing.ytRank = item.rank;
+    } else {
+      buckets.set(key, {
+        key,
+        title: item.title,
+        artist: item.artist,
+        album: 'Single',
+        artworkUrl: '',
+        genre: 'Pop',
+        ytRank: item.rank,
+      });
+    }
+  }
+
+  const sorted = Array.from(buckets.values())
+    .map((b) => {
+      const chartPts = b.chartRank ? Math.max(0, 100 - (b.chartRank - 1) * 5) : 0;
+      const ytPts = b.ytRank ? Math.max(0, 100 - (b.ytRank - 1) * 5) : 0;
+      const bothBonus = b.chartRank && b.ytRank ? 35 : 0;
+      return { ...b, score: chartPts + ytPts + bothBonus };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit);
+
+  const token = await getCatalogAccessToken(req);
+  const enriched = await Promise.all(
+    sorted.map(async (item, idx) => {
+      let spMatch: {
+        id: string;
+        uri: string;
+        artworkUrl: string;
+        album: string;
+        durationSec: number;
+        year: number;
+      } | null = null;
+
+      if (token) {
+        try {
+          const params = new URLSearchParams({
+            q: `track:"${item.title}" artist:"${item.artist.split(',')[0].trim()}"`,
+            type: 'track',
+            limit: '1',
+            market: 'US',
+          });
+          const sRes = await fetch(`${SPOTIFY_API_BASE}/search?${params.toString()}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (sRes.ok) {
+            const sData = (await sRes.json()) as {
+              tracks?: {
+                items?: Array<{
+                  id: string;
+                  uri: string;
+                  duration_ms: number;
+                  album?: {
+                    name?: string;
+                    release_date?: string;
+                    images?: Array<{ url: string }>;
+                  };
+                }>;
+              };
+            };
+            const first = sData.tracks?.items?.[0];
+            if (first) {
+              spMatch = {
+                id: `sp-${first.id}`,
+                uri: first.uri,
+                artworkUrl: first.album?.images?.[0]?.url || '',
+                album: first.album?.name || item.album,
+                durationSec: Math.max(15, Math.round((first.duration_ms || 180000) / 1000)),
+                year: first.album?.release_date
+                  ? Number(first.album.release_date.slice(0, 4)) || 2026
+                  : 2026,
+              };
+            }
+          }
+        } catch {
+          // Ignore single-track enrichment failure
+        }
+      }
+
+      const sources: string[] = [];
+      if (item.chartRank) sources.push(`Spotify/US #${item.chartRank}`);
+      if (item.ytRank) sources.push(`YouTube Music #${item.ytRank}`);
+
+      return {
+        rank: idx + 1,
+        badge: idx === 0 ? (period === 'week' ? '#1 THIS WEEK' : '#1 THIS MONTH') : `CHART #${idx + 1}`,
+        metricLabel: sources.join(' · ') || 'Global Chart',
+        track: {
+          id: spMatch?.id || `chart-${idx + 1}-${item.key}`,
+          spotifyUri: spMatch?.uri,
+          title: item.title,
+          artist: item.artist,
+          artistId: `art-${item.artist.toLowerCase().replace(/\s+/g, '-')}`,
+          album: spMatch?.album || item.album,
+          albumId: `alb-${item.key}`,
+          artworkUrl: spMatch?.artworkUrl || item.artworkUrl,
+          accentHex: '#FF4D00',
+          durationSec: spMatch?.durationSec || 195,
+          year: spMatch?.year || 2026,
+          genre: item.genre,
+          mood: 'Energetic' as const,
+          decade: '2020s' as const,
+          bpm: 118,
+          bitrateLabel: 'Spotify Stream',
+          source: 'spotify' as const,
+        },
+      };
+    }),
+  );
+
+  res.json({ entries: enriched });
 });
 
 app.get('/api/audio/preview', async (req, res) => {
@@ -1286,347 +1517,6 @@ app.get('/api/lyrics', async (req: Request, res: Response) => {
       plainLyrics: null,
       source: 'LRCLIB',
     });
-  }
-});
-
-// 8. Apple Music Integration (MusicKit JS v3 Auth + Official Apple Music / iTunes Catalog)
-const APPLE_NUMERIC_ID_REGEX = /^\d{4,20}$/;
-
-app.get('/api/auth/apple/status', (req: Request, res: Response) => {
-  const creds = getAppleMusicCredentials();
-  const sid = req.cookies?.[APPLE_SESSION_COOKIE_NAME] as string | undefined;
-  const session = getAppleSession(sid);
-  res.json({
-    connected: Boolean(creds.configured && session?.musicUserToken),
-    configured: creds.configured,
-    catalogAvailable: true,
-    storefront: session?.storefront || 'us',
-  });
-});
-
-app.get('/api/auth/apple/developer-token', (_req: Request, res: Response) => {
-  const creds = getAppleMusicCredentials();
-  if (!creds.configured) {
-    res.status(400).json({
-      configured: false,
-      error:
-        'Apple Music account sign-in requires APPLE_MUSIC_TEAM_ID, APPLE_MUSIC_KEY_ID, and APPLE_MUSIC_PRIVATE_KEY in Settings > Secrets. Apple Music catalog search & previews are already active without sign-in.',
-    });
-    return;
-  }
-  const tokenInfo = getCachedAppleDeveloperToken();
-  if (!tokenInfo) {
-    res.status(500).json({
-      configured: true,
-      error:
-        'Unable to sign Apple Music Developer Token. Verify that APPLE_MUSIC_PRIVATE_KEY is a valid ES256 PKCS#8 .p8 private key.',
-    });
-    return;
-  }
-  res.setHeader('Cache-Control', 'no-store');
-  res.json({
-    developerToken: tokenInfo.token,
-    expiresAt: tokenInfo.expiresAt,
-    configured: true,
-  });
-});
-
-app.post('/api/auth/apple/session', async (req: Request, res: Response) => {
-  if (!isAllowedRequestOrigin(req.headers.origin)) {
-    res.status(403).json({ error: 'Forbidden origin' });
-    return;
-  }
-  const creds = getAppleMusicCredentials();
-  if (!creds.configured) {
-    res.status(400).json({ error: 'Apple Music developer credentials are not configured.' });
-    return;
-  }
-  const musicUserToken =
-    typeof req.body?.musicUserToken === 'string' ? req.body.musicUserToken.trim() : '';
-  if (musicUserToken.length < 20 || musicUserToken.length > 4096) {
-    res.status(400).json({ error: 'Invalid Apple Music user token' });
-    return;
-  }
-  const devToken = getCachedAppleDeveloperToken();
-  if (!devToken) {
-    res.status(500).json({ error: 'Apple Music developer token unavailable' });
-    return;
-  }
-
-  let storefront = 'us';
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    const verifyResp = await fetch(`${APPLE_MUSIC_API_BASE}/me/storefront`, {
-      headers: {
-        Authorization: `Bearer ${devToken.token}`,
-        'Music-User-Token': musicUserToken,
-      },
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    if (!verifyResp.ok) {
-      res.status(401).json({ error: 'Apple Music rejected the user token. Please sign in again.' });
-      return;
-    }
-    const sfData = (await verifyResp.json()) as { data?: { id?: string }[] };
-    if (sfData.data?.[0]?.id && /^[a-z]{2}$/i.test(sfData.data[0].id)) {
-      storefront = sfData.data[0].id.toLowerCase();
-    }
-  } catch {
-    res.status(502).json({ error: 'Could not verify Apple Music session with Apple servers.' });
-    return;
-  }
-
-  const sid = crypto.randomBytes(32).toString('hex');
-  saveAppleSession(sid, musicUserToken, storefront);
-  res.cookie(APPLE_SESSION_COOKIE_NAME, sid, {
-    ...BASE_COOKIE_OPTIONS,
-    maxAge: 7 * 24 * 60 * 60 * 1000,
-  });
-  res.json({ connected: true, storefront });
-});
-
-app.post('/api/auth/apple/logout', (req: Request, res: Response) => {
-  if (!isAllowedRequestOrigin(req.headers.origin)) {
-    res.status(403).json({ error: 'Forbidden origin' });
-    return;
-  }
-  const sid = req.cookies?.[APPLE_SESSION_COOKIE_NAME] as string | undefined;
-  deleteAppleSession(sid);
-  res.clearCookie(APPLE_SESSION_COOKIE_NAME, BASE_COOKIE_OPTIONS);
-  res.json({ ok: true });
-});
-
-app.get('/api/apple-music/me/*path', async (req: Request, res: Response) => {
-  const sid = req.cookies?.[APPLE_SESSION_COOKIE_NAME] as string | undefined;
-  const session = getAppleSession(sid);
-  const devToken = getCachedAppleDeveloperToken();
-  if (!session || !devToken) {
-    res.status(401).json({ error: 'Apple Music session not connected' });
-    return;
-  }
-
-  const rawPath = req.originalUrl.replace(/^\/api\/apple-music/, '');
-  const [pathname, queryStr] = rawPath.split('?');
-  if (!pathname || !isSafeAppleMusicLibraryPath(pathname)) {
-    res.status(400).json({ error: 'Unsupported Apple Music library endpoint' });
-    return;
-  }
-
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 7000);
-    const upstream = await fetch(
-      `${APPLE_MUSIC_API_BASE}${pathname}${queryStr ? `?${queryStr}` : ''}`,
-      {
-        headers: {
-          Authorization: `Bearer ${devToken.token}`,
-          'Music-User-Token': session.musicUserToken,
-        },
-        signal: controller.signal,
-      },
-    );
-    clearTimeout(timer);
-    const text = await upstream.text();
-    const contentType = upstream.headers.get('content-type') || 'application/json';
-    res.status(upstream.status).setHeader('Content-Type', contentType).send(text);
-  } catch {
-    res.status(502).json({ error: 'Failed to reach Apple Music API' });
-  }
-});
-
-interface RawItunesItem {
-  wrapperType?: string;
-  kind?: string;
-  trackId?: number;
-  collectionId?: number;
-  artistId?: number;
-  trackName?: string;
-  collectionName?: string;
-  artistName?: string;
-  artworkUrl100?: string;
-  artworkUrl60?: string;
-  previewUrl?: string;
-  trackTimeMillis?: number;
-  releaseDate?: string;
-  primaryGenreName?: string;
-  trackCount?: number;
-}
-
-app.get('/api/apple-music/catalog/search', async (req: Request, res: Response) => {
-  const q = typeof req.query['q'] === 'string' ? req.query['q'].trim().slice(0, 160) : '';
-  if (!q) {
-    res.status(400).json({ error: 'Search query q is required' });
-    return;
-  }
-  const parsedLimit = Number(req.query['limit'] ?? 12);
-  const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(25, Math.round(parsedLimit))) : 12;
-  const rawCountry = typeof req.query['country'] === 'string' ? req.query['country'].trim() : 'US';
-  const country = /^[a-z]{2}$/i.test(rawCountry) ? rawCountry.toUpperCase() : 'US';
-
-  try {
-    const fetchItunes = async (entity: string, itemLimit: number): Promise<RawItunesItem[]> => {
-      const params = new URLSearchParams({
-        term: q,
-        media: 'music',
-        entity,
-        country,
-        limit: String(itemLimit),
-      });
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 6000);
-      try {
-        const resp = await fetch(`${ITUNES_API_BASE}/search?${params.toString()}`, {
-          signal: controller.signal,
-        });
-        clearTimeout(timer);
-        if (!resp.ok) return [];
-        const data = (await resp.json()) as { results?: RawItunesItem[] };
-        return Array.isArray(data.results) ? data.results : [];
-      } catch {
-        clearTimeout(timer);
-        return [];
-      }
-    };
-
-    const [songRows, albumRows] = await Promise.all([
-      fetchItunes('song', limit),
-      fetchItunes('album', Math.min(10, limit)),
-    ]);
-
-    const tracks = songRows
-      .filter((r) => r.trackId && r.trackName)
-      .map((r) => ({
-        id: String(r.trackId),
-        title: r.trackName || 'Untitled',
-        artist: r.artistName || 'Unknown Artist',
-        artistId: String(r.artistId || '0'),
-        album: r.collectionName || 'Single',
-        albumId: String(r.collectionId || '0'),
-        artworkUrl: upgradeAppleArtworkUrl(r.artworkUrl100 || r.artworkUrl60, 600),
-        durationSec: Math.max(15, Math.round((r.trackTimeMillis || 180000) / 1000)),
-        year: Number((r.releaseDate || '2024').slice(0, 4)) || 2024,
-        genre: r.primaryGenreName || 'Apple Music',
-        previewUrl: isTrustedPreviewUrl(r.previewUrl) ? r.previewUrl : null,
-      }));
-
-    const albums = albumRows
-      .filter((r) => r.collectionId && r.collectionName)
-      .map((r) => ({
-        id: String(r.collectionId),
-        title: r.collectionName || 'Album',
-        artist: r.artistName || 'Unknown Artist',
-        artistId: String(r.artistId || '0'),
-        year: Number((r.releaseDate || '2024').slice(0, 4)) || 2024,
-        genre: r.primaryGenreName || 'Apple Music',
-        artworkUrl: upgradeAppleArtworkUrl(r.artworkUrl100 || r.artworkUrl60, 600),
-        trackCount: r.trackCount ?? 0,
-      }));
-
-    // Derive clean artist cards with real hi-res artwork from matched songs & albums
-    const artistMap = new Map<
-      string,
-      { id: string; name: string; genre: string; artworkUrl: string }
-    >();
-    for (const row of [...albums, ...tracks]) {
-      if (!row.artistId || row.artistId === '0' || artistMap.has(row.artistId)) continue;
-      artistMap.set(row.artistId, {
-        id: row.artistId,
-        name: row.artist,
-        genre: row.genre,
-        artworkUrl: row.artworkUrl,
-      });
-    }
-
-    res.json({
-      tracks,
-      albums,
-      artists: Array.from(artistMap.values()).slice(0, 10),
-    });
-  } catch (err) {
-    console.error('Apple Music catalog search error:', err);
-    res.status(502).json({ error: 'Failed to search Apple Music catalog' });
-  }
-});
-
-app.get('/api/apple-music/catalog/albums/:id/tracks', async (req: Request, res: Response) => {
-  const id = typeof req.params['id'] === 'string' ? req.params['id'].trim() : '';
-  if (!APPLE_NUMERIC_ID_REGEX.test(id)) {
-    res.status(400).json({ error: 'Invalid Apple Music album ID' });
-    return;
-  }
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6000);
-    const upstream = await fetch(
-      `${ITUNES_API_BASE}/lookup?id=${encodeURIComponent(id)}&entity=song&limit=50`,
-      { signal: controller.signal },
-    );
-    clearTimeout(timer);
-    if (!upstream.ok) {
-      res.status(upstream.status).json({ tracks: [] });
-      return;
-    }
-    const data = (await upstream.json()) as { results?: RawItunesItem[] };
-    const tracks = (data.results || [])
-      .filter((r) => r.wrapperType === 'track' && r.trackId && r.trackName)
-      .map((r) => ({
-        id: String(r.trackId),
-        title: r.trackName || 'Untitled',
-        artist: r.artistName || 'Unknown Artist',
-        artistId: String(r.artistId || '0'),
-        album: r.collectionName || 'Album',
-        albumId: String(r.collectionId || id),
-        artworkUrl: upgradeAppleArtworkUrl(r.artworkUrl100 || r.artworkUrl60, 600),
-        durationSec: Math.max(15, Math.round((r.trackTimeMillis || 180000) / 1000)),
-        year: Number((r.releaseDate || '2024').slice(0, 4)) || 2024,
-        genre: r.primaryGenreName || 'Apple Music',
-        previewUrl: isTrustedPreviewUrl(r.previewUrl) ? r.previewUrl : null,
-      }));
-    res.json({ tracks });
-  } catch {
-    res.status(502).json({ error: 'Failed to load Apple Music album tracks' });
-  }
-});
-
-app.get('/api/apple-music/catalog/artists/:id/top-tracks', async (req: Request, res: Response) => {
-  const id = typeof req.params['id'] === 'string' ? req.params['id'].trim() : '';
-  if (!APPLE_NUMERIC_ID_REGEX.test(id)) {
-    res.status(400).json({ error: 'Invalid Apple Music artist ID' });
-    return;
-  }
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6000);
-    const upstream = await fetch(
-      `${ITUNES_API_BASE}/lookup?id=${encodeURIComponent(id)}&entity=song&limit=12`,
-      { signal: controller.signal },
-    );
-    clearTimeout(timer);
-    if (!upstream.ok) {
-      res.status(upstream.status).json({ tracks: [] });
-      return;
-    }
-    const data = (await upstream.json()) as { results?: RawItunesItem[] };
-    const tracks = (data.results || [])
-      .filter((r) => r.wrapperType === 'track' && r.trackId && r.trackName)
-      .map((r) => ({
-        id: String(r.trackId),
-        title: r.trackName || 'Untitled',
-        artist: r.artistName || 'Unknown Artist',
-        artistId: String(r.artistId || id),
-        album: r.collectionName || 'Single',
-        albumId: String(r.collectionId || '0'),
-        artworkUrl: upgradeAppleArtworkUrl(r.artworkUrl100 || r.artworkUrl60, 600),
-        durationSec: Math.max(15, Math.round((r.trackTimeMillis || 180000) / 1000)),
-        year: Number((r.releaseDate || '2024').slice(0, 4)) || 2024,
-        genre: r.primaryGenreName || 'Apple Music',
-        previewUrl: isTrustedPreviewUrl(r.previewUrl) ? r.previewUrl : null,
-      }));
-    res.json({ tracks });
-  } catch {
-    res.status(502).json({ error: 'Failed to load Apple Music artist tracks' });
   }
 });
 

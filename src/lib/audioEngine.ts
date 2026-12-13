@@ -30,8 +30,22 @@ class SonaraAudioEngine {
   private currentTrack: Track | null = null;
   private isPlaying = false;
   private playToken = 0;
-  private volume = 0.78;
-  private muted = false;
+  private volume = (() => {
+    try {
+      const saved = window.localStorage.getItem('sonara.volume');
+      const parsed = saved !== null ? Number(saved) : NaN;
+      return Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed : 0.78;
+    } catch {
+      return 0.78;
+    }
+  })();
+  private muted = (() => {
+    try {
+      return window.localStorage.getItem('sonara.muted') === 'true';
+    } catch {
+      return false;
+    }
+  })();
   private eqGains: number[] = Array(10).fill(0);
   private stemMode: StemSplitMode = 'full';
   private playbackRate = 1.0;

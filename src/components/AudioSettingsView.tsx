@@ -51,7 +51,6 @@ export function AudioSettingsView({
     sonaraAudioEngine.setStemMode(mode);
   };
 
-// REPLACE WITH THIS:
   const handleChangeTapeRate = (rate: number) => {
     const rounded = Number(rate.toFixed(2));
     setTapeRate(rounded);
@@ -80,7 +79,6 @@ export function AudioSettingsView({
         </div>
 
 
-// REPLACE WITH THIS:
         <button
           type="button"
           onClick={() => {

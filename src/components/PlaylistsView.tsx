@@ -12,7 +12,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import type {
-  AppleMusicAuthStatus,
   ArtworkShape,
   Playlist,
   SpotifyAuthStatus,
@@ -28,16 +27,13 @@ interface PlaylistsViewProps {
   selectedPlaylistId: string | null;
   artworkShape: ArtworkShape;
   spotifyStatus: SpotifyAuthStatus;
-  appleStatus: AppleMusicAuthStatus;
   loadingPlaylistId: string | null;
   playlistLoadError: string | null;
   refreshingSpotify: boolean;
   onSelectPlaylist: (id: string) => void;
   onLoadSpotifyPlaylistTracks: (playlistId: string, offset?: number) => void;
-  onLoadApplePlaylistTracks: (playlistId: string) => void;
   onImportSpotifyPlaylist: (urlOrId: string) => Promise<{ ok: boolean; error?: string }>;
   onRefreshSpotify: () => void;
-  onRefreshApple: () => void;
   onConnectSpotify: () => void;
   onPlayTrack: (track: Track) => void;
   onAddToQueue: (track: Track) => void;
@@ -55,16 +51,13 @@ export function PlaylistsView({
   selectedPlaylistId,
   artworkShape,
   spotifyStatus,
-  appleStatus,
   loadingPlaylistId,
   playlistLoadError,
   refreshingSpotify,
   onSelectPlaylist,
   onLoadSpotifyPlaylistTracks,
-  onLoadApplePlaylistTracks,
   onImportSpotifyPlaylist,
   onRefreshSpotify,
-  onRefreshApple,
   onConnectSpotify,
   onPlayTrack,
   onAddToQueue,
@@ -76,7 +69,7 @@ export function PlaylistsView({
 }: PlaylistsViewProps) {
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [filterSource, setFilterSource] = useState<'all' | 'spotify' | 'apple' | 'custom' | 'sonara'>('all');
+  const [filterSource, setFilterSource] = useState<'all' | 'spotify' | 'custom' | 'sonara'>('all');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [importInput, setImportInput] = useState('');
@@ -84,7 +77,6 @@ export function PlaylistsView({
   const [importError, setImportError] = useState<string | null>(null);
 
   const spotifyPlaylists = playlists.filter((p) => p.source === 'spotify');
-  const applePlaylists = playlists.filter((p) => p.source === 'apple');
   const visiblePlaylists =
     filterSource === 'all' ? playlists : playlists.filter((p) => p.source === filterSource);
 
@@ -98,15 +90,13 @@ export function PlaylistsView({
         .filter((t): t is Track => Boolean(t))
     : [];
 
-  // Auto-load Spotify or Apple Music playlist tracks whenever selected and empty
+  // Auto-load Spotify playlist tracks whenever selected and empty
   useEffect(() => {
     if (!activePlaylist || activePlaylist.trackIds.length > 0 || loadingPlaylistId === activePlaylist.id) {
       return;
     }
     if (activePlaylist.source === 'spotify') {
       onLoadSpotifyPlaylistTracks(activePlaylist.id, 0);
-    } else if (activePlaylist.source === 'apple') {
-      onLoadApplePlaylistTracks(activePlaylist.id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePlaylist?.id]);
@@ -150,7 +140,7 @@ export function PlaylistsView({
         <div>
           <h1 className="font-display text-3xl font-semibold tracking-tight">Playlists</h1>
           <p className="text-sm text-[var(--sonara-text-muted)] mt-1">
-            Your Spotify and Apple Music playlists, imported mixes, curated collections, and custom playlists.
+            Your Spotify playlists, imported mixes, curated collections, and custom playlists.
           </p>
         </div>
 
@@ -164,17 +154,6 @@ export function PlaylistsView({
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshingSpotify ? 'animate-spin' : ''}`} />
               <span>Sync Spotify</span>
-            </button>
-          )}
-
-          {appleStatus.connected && (
-            <button
-              type="button"
-              onClick={onRefreshApple}
-              className="px-3.5 py-2 rounded-lg text-xs font-medium border border-[var(--sonara-border)] bg-[var(--sonara-surface)] hover:bg-[var(--sonara-surface-elevated)] flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <RefreshCw className="w-3.5 h-3.5 text-[#FA243C]" />
-              <span>Sync Apple Music</span>
             </button>
           )}
 
@@ -209,15 +188,15 @@ export function PlaylistsView({
         </div>
       </div>
 
-      {/* Sync Banner (when neither Spotify nor Apple Music account is connected yet) */}
-      {!spotifyStatus.connected && !appleStatus.connected && (
+      {/* Sync Banner (when Spotify account is not connected yet) */}
+      {!spotifyStatus.connected && (
         <div className="p-4 sm:p-5 sonara-radius border border-[var(--sonara-border)] bg-[var(--sonara-surface)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <h2 className="font-display text-base font-semibold">
-              Load your Spotify or Apple Music playlists
+              Load your Spotify playlists
             </h2>
             <p className="text-xs text-[var(--sonara-text-muted)] max-w-2xl">
-              Connect Spotify or Apple Music to sync your personal playlists automatically—or use{' '}
+              Connect Spotify to sync your personal playlists automatically—or use{' '}
               <strong className="text-[var(--sonara-text)]">Import Spotify Link</strong> above to
               open any public Spotify playlist right away.
             </p>
@@ -231,7 +210,7 @@ export function PlaylistsView({
               color: 'var(--sonara-accent-contrast)',
             }}
           >
-            Connect Music Services
+            Connect Spotify
           </button>
         </div>
       )}
@@ -338,7 +317,6 @@ export function PlaylistsView({
           [
             { id: 'all', label: `All Playlists (${playlists.length})` },
             { id: 'spotify', label: `Spotify (${spotifyPlaylists.length})` },
-            { id: 'apple', label: `Apple Music (${applePlaylists.length})` },
             {
               id: 'custom',
               label: `Custom (${playlists.filter((p) => p.source === 'custom').length})`,
@@ -355,9 +333,7 @@ export function PlaylistsView({
             onClick={() => setFilterSource(tab.id)}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
               filterSource === tab.id
-                ? tab.id === 'apple'
-                  ? 'bg-[#FA243C] text-white'
-                  : 'bg-[var(--sonara-accent)] text-[var(--sonara-accent-contrast)]'
+                ? 'bg-[var(--sonara-accent)] text-[var(--sonara-accent-contrast)]'
                 : 'bg-[var(--sonara-surface)] border border-[var(--sonara-border)] text-[var(--sonara-text-muted)] hover:text-[var(--sonara-text)]'
             }`}
           >
@@ -370,25 +346,18 @@ export function PlaylistsView({
       {visiblePlaylists.length === 0 ? (
         <div className="p-8 text-center sonara-radius border border-dashed border-[var(--sonara-border)] text-sm text-[var(--sonara-text-muted)] space-y-3">
           <p>
-            {filterSource === 'apple'
-              ? 'No Apple Music playlists loaded yet. Connect your Apple Music account via MusicKit to sync your personal library.'
-              : filterSource === 'spotify'
-                ? 'No Spotify playlists loaded yet. Connect your Spotify account or import any Spotify playlist link.'
-                : 'No playlists in this category yet.'}
+            {filterSource === 'spotify'
+              ? 'No Spotify playlists loaded yet. Connect your Spotify account or import any Spotify playlist link.'
+              : 'No playlists in this category yet.'}
           </p>
-          {((filterSource === 'spotify' && !spotifyStatus.connected) ||
-            (filterSource === 'apple' && !appleStatus.connected)) && (
+          {filterSource === 'spotify' && !spotifyStatus.connected && (
             <button
               type="button"
               onClick={onConnectSpotify}
               className="px-4 py-2 rounded-lg text-xs font-semibold"
-              style={
-                filterSource === 'apple'
-                  ? { backgroundColor: '#FA243C', color: '#FFFFFF' }
-                  : { backgroundColor: '#1DB954', color: '#07140B' }
-              }
+              style={{ backgroundColor: '#1DB954', color: '#07140B' }}
             >
-              {filterSource === 'apple' ? 'Connect Apple Music' : 'Connect Spotify'}
+              Connect Spotify
             </button>
           )}
         </div>

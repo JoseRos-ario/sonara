@@ -1,15 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, Menu, Search } from 'lucide-react';
-import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Keyboard, Menu, Search } from "lucide-react";
+import { onAuthStateChanged, type User as FirebaseUser } from "firebase/auth";
 import {
   BUILTIN_EQ_PROFILES,
   BUILTIN_THEMES,
   DEFAULT_PREFERENCES,
   DEFAULT_PROFILE,
-} from './data/catalog';
+} from "./data/catalog";
 import type {
   Album,
-  AppleMusicAuthStatus,
   Artist,
   EqProfile,
   HistoryEntry,
@@ -24,7 +23,7 @@ import type {
   Track,
   UserPreferences,
   UserProfileData,
-} from './types/music';
+} from "./types/music";
 import {
   computeEqBandsFromMacros,
   dedupeById,
@@ -34,9 +33,12 @@ import {
   reorderQueue,
   sanitizeThemeConfig,
   shuffleTracks,
-} from './utils/musicLogic';
-import { sonaraAudioEngine } from './lib/audioEngine';
-import { initSpotifyWebPlayer, type SpotifySdkController } from './lib/spotifySdk';
+} from "./utils/musicLogic";
+import { sonaraAudioEngine } from "./lib/audioEngine";
+import {
+  initSpotifyWebPlayer,
+  type SpotifySdkController,
+} from "./lib/spotifySdk";
 import {
   controlSpotifyPlayback,
   disconnectSpotify,
@@ -51,32 +53,13 @@ import {
   isTrustedOAuthOrigin,
   searchSpotifyCatalog,
   transferSpotifyPlayback,
-} from './lib/spotifyClient';
-import {
-  disconnectAppleMusic,
-  fetchAppleDeveloperToken,
-  fetchAppleMusicLibraryBundle,
-  fetchAppleMusicPlaylistTracks,
-  fetchAppleMusicStatus,
-  saveAppleMusicUserSession,
-} from './lib/appleMusicClient';
-import {
-  authorizeAppleMusicKit,
-  ensureAppleMusicKit,
-  getAppleMusicPlaybackState,
-  pauseAppleMusic,
-  playAppleMusicSong,
-  resumeAppleMusic,
-  seekAppleMusic,
-  setAppleMusicVolume,
-  unauthorizeAppleMusicKit,
-} from './lib/appleMusicSdk';
+} from "./lib/spotifyClient";
 import {
   auth,
   signInWithGoogle,
   signOutFirebase,
   testConnection,
-} from './lib/firebase';
+} from "./lib/firebase";
 import {
   deleteCloudTheme,
   loadCloudWorkspace,
@@ -86,105 +69,162 @@ import {
   saveCloudTheme,
   saveCloudUserProfile,
   saveLocalState,
-} from './lib/cloudSync';
-import { ErrorBoundary } from './components/ErrorBoundary';
-import { Sidebar } from './components/Sidebar';
-import { MusicPlayer } from './components/MusicPlayer';
-import { QueueDrawer } from './components/QueueDrawer';
-import { LiveLyricsView } from './components/LiveLyricsView';
-import { VisualizerView } from './components/VisualizerView';
-import { AudioSettingsView } from './components/AudioSettingsView';
-import { ThemeEditorView } from './components/ThemeEditorView';
-import { HomeView } from './components/HomeView';
-import { SearchView } from './components/SearchView';
-import { DiscoverView } from './components/DiscoverView';
-import { LibraryView } from './components/LibraryView';
-import { PlaylistsView } from './components/PlaylistsView';
-import { ArtistView } from './components/ArtistView';
-import { ProfileView } from './components/ProfileView';
-import { OnboardingModal } from './components/OnboardingModal';
-import { ShortcutsModal } from './components/ShortcutsModal';
-import { ContextMenu } from './components/ContextMenu';
+} from "./lib/cloudSync";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { Sidebar } from "./components/Sidebar";
+import { MusicPlayer } from "./components/MusicPlayer";
+import { QueueDrawer } from "./components/QueueDrawer";
+import { LiveLyricsView } from "./components/LiveLyricsView";
+import { VisualizerView } from "./components/VisualizerView";
+import { AudioSettingsView } from "./components/AudioSettingsView";
+import { ThemeEditorView } from "./components/ThemeEditorView";
+import { HomeView } from "./components/HomeView";
+import { SearchView } from "./components/SearchView";
+import { DiscoverView } from "./components/DiscoverView";
+import { LibraryView } from "./components/LibraryView";
+import { PlaylistsView } from "./components/PlaylistsView";
+import { ArtistView } from "./components/ArtistView";
+import { ProfileView } from "./components/ProfileView";
+import { OnboardingModal } from "./components/OnboardingModal";
+import { ShortcutsModal } from "./components/ShortcutsModal";
+import { ContextMenu } from "./components/ContextMenu";
 
 const SECTION_LABELS: Record<NavSection, string> = {
-  home: 'Home',
-  search: 'Search',
-  discover: 'Discover',
-  library: 'Your Library',
-  playlists: 'Playlists',
-  artist: 'Artist',
-  lyrics: 'Live Lyrics',
-  visualizer: 'Visualizer Studio',
-  audio: 'Audio Engine & EQ',
-  themes: 'Themes & Studio',
-  profile: 'Profile',
+  home: "Home",
+  search: "Search",
+  discover: "Discover",
+  library: "Your Library",
+  playlists: "Playlists",
+  artist: "Artist",
+  lyrics: "Live Lyrics",
+  visualizer: "Visualizer Studio",
+  audio: "Audio Engine & EQ",
+  themes: "Themes & Studio",
+  profile: "Profile",
 };
 
 // Curated public Spotify playlists loaded automatically on startup
 const CURATED_SPOTIFY_PLAYLIST_IDS = [
-  '37i9dQZF1DXcBWIGoYBM5M', // Today's Top Hits
-  '37i9dQZF1DX4sWSpwq3LiO', // Peaceful Piano
-  '37i9dQZF1DX0XUsuxWHRQd', // RapCaviar
-  '37i9dQZF1DX4dyzvuaRJ0n', // mint
-  '37i9dQZF1DWXRqgorJj26U', // Rock Classics
-  '37i9dQZF1DWWQRwui0ExPn', // lofi beats
+  "37i9dQZF1DXcBWIGoYBM5M", // Today's Top Hits
+  "37i9dQZF1DX4sWSpwq3LiO", // Peaceful Piano
+  "37i9dQZF1DX0XUsuxWHRQd", // RapCaviar
+  "37i9dQZF1DX4dyzvuaRJ0n", // mint
+  "37i9dQZF1DWXRqgorJj26U", // Rock Classics
+  "37i9dQZF1DWWQRwui0ExPn", // lofi beats
 ];
 
 const EMPTY_BOOT_TRACK: Track = {
-  id: 'boot-loading-track',
-  title: 'Loading Curated Mix...',
-  artist: 'SONARA',
-  artistId: 'sonara-curated',
-  album: 'Curated Playlists',
-  albumId: 'sonara-curated-album',
-  artworkUrl: '',
-  accentHex: '#FF4D00',
+  id: "boot-loading-track",
+  title: "Loading Curated Mix...",
+  artist: "SONARA",
+  artistId: "sonara-curated",
+  album: "Curated Playlists",
+  albumId: "sonara-curated-album",
+  artworkUrl: "",
+  accentHex: "#FF4D00",
   durationSec: 180,
   year: 2026,
   bpm: 112,
-  genre: 'Electronic',
-  mood: 'Focus',
-  decade: '2020s',
-  bitrateLabel: 'Spotify Web API',
-  source: 'spotify',
+  genre: "Electronic",
+  mood: "Focus",
+  decade: "2020s",
+  bitrateLabel: "Spotify Web API",
+  source: "spotify",
 };
 
 function SonaraWorkspace() {
   const initialLocal = useMemo(() => loadLocalState(), []);
   const autoStart = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('autostart') === '1';
+    return params.get("autostart") === "1";
   }, []);
 
-
-  // Catalog & Library State (populated dynamically from curated & user playlists)
-  const [tracks, setTracks] = useState<Track[]>([]);
+  // Catalog & Library State (hydrated from localStorage cache so Listening DNA & history persist across restarts)
+  const [tracks, setTracks] = useState<Track[]>(() => {
+    try {
+      const raw = window.localStorage.getItem("sonara.tracksCache.v1");
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? parsed.filter((t): t is Track =>
+            Boolean(
+              t && typeof t.id === "string" && typeof t.title === "string",
+            ),
+          )
+        : [];
+    } catch {
+      return [];
+    }
+  });
   const [albums, setAlbums] = useState<Album[]>([]);
   const [artists, setArtists] = useState<Artist[]>([]);
-  const [playlists, setPlaylists] = useState<Playlist[]>(
-    () => initialLocal?.customCollections || [],
-  );
+  const [playlists, setPlaylists] = useState<Playlist[]>(() => {
+    try {
+      const raw = window.localStorage.getItem("sonara.playlistsCache.v1");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return initialLocal?.customCollections || [];
+  });
+
+  useEffect(() => {
+    if (tracks.length === 0) return;
+    try {
+      window.localStorage.setItem(
+        "sonara.tracksCache.v1",
+        JSON.stringify(tracks.slice(0, 600)),
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [tracks]);
+
+  useEffect(() => {
+    if (playlists.length === 0) return;
+    try {
+      window.localStorage.setItem(
+        "sonara.playlistsCache.v1",
+        JSON.stringify(playlists.slice(0, 100)),
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [playlists]);
+
   const [likedTrackIds, setLikedTrackIds] = useState<Set<string>>(
     () =>
       new Set(
-        (initialLocal?.likedTrackIds || []).filter((id) => !id.startsWith('trk-')),
+        (initialLocal?.likedTrackIds || []).filter(
+          (id) => !id.startsWith("trk-"),
+        ),
       ),
   );
 
   // Navigation & Overlays
-  const [activeSection, setActiveSection] = useState<NavSection>('home');
-  const [previousSection, setPreviousSection] = useState<NavSection>('discover');
-  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+  const [activeSection, setActiveSection] = useState<NavSection>("home");
+  const [previousSection, setPreviousSection] =
+    useState<NavSection>("discover");
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(
+    null,
+  );
   const [selectedArtist, setSelectedArtist] = useState<Artist | null>(null);
+  const [selectedAlbum, setSelectedAlbum] = useState<Album | null>(null);
 
   const handleOpenArtist = useCallback(
-    (artist: Artist) => {
+    (artist: Artist, album?: Album) => {
       setArtists((prev) =>
         prev.some((a) => a.id === artist.id) ? prev : [artist, ...prev],
       );
       setSelectedArtist(artist);
-      setPreviousSection(activeSection === 'artist' ? 'discover' : activeSection);
-      setActiveSection('artist');
+      setSelectedAlbum(album ?? null);
+      setPreviousSection(
+        activeSection === "artist" ? "discover" : activeSection,
+      );
+      setActiveSection("artist");
     },
     [activeSection],
   );
@@ -204,10 +244,12 @@ function SonaraWorkspace() {
   // Playback State
   const [currentTrack, setCurrentTrack] = useState<Track>(() => {
     try {
-      const raw = localStorage.getItem('sonara.currentTrack.v1');
+      const raw = localStorage.getItem("sonara.currentTrack.v1");
       if (!raw) return EMPTY_BOOT_TRACK;
       const parsed = JSON.parse(raw) as Track;
-      return parsed && typeof parsed.id === 'string' && parsed.id !== EMPTY_BOOT_TRACK.id
+      return parsed &&
+        typeof parsed.id === "string" &&
+        parsed.id !== EMPTY_BOOT_TRACK.id
         ? parsed
         : EMPTY_BOOT_TRACK;
     } catch {
@@ -218,24 +260,59 @@ function SonaraWorkspace() {
   useEffect(() => {
     if (!currentTrack || currentTrack.id === EMPTY_BOOT_TRACK.id) return;
     try {
-      localStorage.setItem('sonara.currentTrack.v1', JSON.stringify(currentTrack));
+      localStorage.setItem(
+        "sonara.currentTrack.v1",
+        JSON.stringify(currentTrack),
+      );
     } catch {
       // Ignore storage quota errors
     }
   }, [currentTrack]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
-  const [volume, setVolume] = useState(0.78);
-  const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState<number>(() => {
+    try {
+      const saved = window.localStorage.getItem("sonara.volume");
+      if (saved !== null) {
+        const parsed = Number(saved);
+        if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 1)
+          return parsed;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return 0.8;
+  });
+
+  const [muted, setMuted] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("sonara.muted") === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("sonara.volume", String(volume));
+      window.localStorage.setItem("sonara.muted", String(muted));
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [volume, muted]);
   const [shuffle, setShuffle] = useState(false);
-  const [repeat, setRepeat] = useState<RepeatMode>('off');
+  const [repeat, setRepeat] = useState<RepeatMode>("off");
   const [queue, setQueue] = useState<Track[]>(() => {
     try {
-      const raw = localStorage.getItem('sonara.playbackQueue.v1');
+      const raw = localStorage.getItem("sonara.playbackQueue.v1");
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed)
-        ? parsed.filter((t): t is Track => Boolean(t && typeof t.id === 'string' && typeof t.title === 'string'))
+        ? parsed.filter((t): t is Track =>
+            Boolean(
+              t && typeof t.id === "string" && typeof t.title === "string",
+            ),
+          )
         : [];
     } catch {
       return [];
@@ -250,11 +327,44 @@ function SonaraWorkspace() {
 
   useEffect(() => {
     try {
-      localStorage.setItem('sonara.playbackQueue.v1', JSON.stringify(queue.slice(0, 200)));
+      localStorage.setItem(
+        "sonara.playbackQueue.v1",
+        JSON.stringify(queue.slice(0, 200)),
+      );
     } catch {
       // Ignore storage quota errors
     }
   }, [queue]);
+  const [playedStack, setPlayedStack] = useState<Track[]>([]);
+  const [playlistPlayedStack, setPlaylistPlayedStack] = useState<Track[]>([]);
+  const [redoStack, setRedoStack] = useState<Track[]>([]);
+  const activePlaylistSessionId =
+    activeSection === "playlists" ? selectedPlaylistId : null;
+  const activePlaylistSessionIdRef = useRef<string | null>(
+    activePlaylistSessionId,
+  );
+  activePlaylistSessionIdRef.current = activePlaylistSessionId;
+  const lastClearedPlaylistIdRef = useRef<string | null>(null);
+  const playlistNavDebounceRef = useRef<number | null>(null);
+  const pendingPlaylistCommitRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (
+      activePlaylistSessionId &&
+      activePlaylistSessionId !== lastClearedPlaylistIdRef.current
+    ) {
+      lastClearedPlaylistIdRef.current = activePlaylistSessionId;
+      setPlaylistPlayedStack([]);
+    }
+  }, [activePlaylistSessionId]);
+
+  useEffect(() => {
+    return () => {
+      if (playlistNavDebounceRef.current !== null) {
+        window.clearTimeout(playlistNavDebounceRef.current);
+      }
+    };
+  }, []);
 
   const handleReshuffleQueue = useCallback(() => {
     setQueue((prev) => {
@@ -267,13 +377,14 @@ function SonaraWorkspace() {
       return next;
     });
   }, []);
+
   const [history, setHistory] = useState<HistoryEntry[]>(() => {
     try {
-      const raw = window.localStorage.getItem('sonara_history_v1');
+      const raw = window.localStorage.getItem("sonara_history_v1");
       if (raw) {
         const parsed = JSON.parse(raw) as HistoryEntry[];
         if (Array.isArray(parsed)) {
-          return parsed.filter((h) => !h.trackId.startsWith('trk-'));
+          return parsed.filter((h) => !h.trackId.startsWith("trk-"));
         }
       }
     } catch {
@@ -283,30 +394,61 @@ function SonaraWorkspace() {
   });
   useEffect(() => {
     try {
-      window.localStorage.setItem('sonara_history_v1', JSON.stringify(history.slice(0, 40)));
+      window.localStorage.setItem(
+        "sonara_history_v1",
+        JSON.stringify(history.slice(0, 40)),
+      );
     } catch {
       // Ignore storage errors
     }
   }, [history]);
+
   const [sessionMinutes, setSessionMinutes] = useState(12.4);
   const [tracksPlayedCount, setTracksPlayedCount] = useState(4);
 
+  const handleResetSongDna = useCallback(
+    (options?: { clearLikes?: boolean; clearFavoriteGenres?: boolean }) => {
+      setHistory([]);
+      setSessionMinutes(0);
+      setTracksPlayedCount(0);
+      try {
+        window.localStorage.removeItem("sonara_history_v1");
+      } catch {
+        // Ignore storage errors
+      }
+
+      if (options?.clearLikes) {
+        setLikedTrackIds(new Set());
+      }
+
+      if (options?.clearFavoriteGenres) {
+        setProfile((prev) => ({
+          ...prev,
+          favoriteGenres: [],
+        }));
+      }
+    },
+    [],
+  );
+
   // Lyrics State
   const [lyrics, setLyrics] = useState<LyricsPayload>({
-    status: 'unavailable',
+    status: "unavailable",
     lines: [],
-    plainText: '',
-    source: 'SONARA',
+    plainText: "",
+    source: "SONARA",
   });
   const [lyricsLoading, setLyricsLoading] = useState(false);
-  const [lyricsOffsetsByTrack, setLyricsOffsetsByTrack] = useState<Record<string, number>>(() => {
+  const [lyricsOffsetsByTrack, setLyricsOffsetsByTrack] = useState<
+    Record<string, number>
+  >(() => {
     try {
-      const raw = window.localStorage.getItem('sonara_lyric_offsets_v1');
+      const raw = window.localStorage.getItem("sonara_lyric_offsets_v1");
       if (!raw) return {};
       const parsed = JSON.parse(raw) as Record<string, unknown>;
       const clean: Record<string, number> = {};
       for (const [k, v] of Object.entries(parsed)) {
-        if (typeof v === 'number' && Number.isFinite(v)) {
+        if (typeof v === "number" && Number.isFinite(v)) {
           clean[k] = Math.max(-180, Math.min(240, v));
         }
       }
@@ -315,7 +457,9 @@ function SonaraWorkspace() {
       return {};
     }
   });
-  const [audioEngineKind, setAudioEngineKind] = useState<'preview' | 'synth' | 'idle'>('idle');
+  const [audioEngineKind, setAudioEngineKind] = useState<
+    "preview" | "synth" | "idle"
+  >("idle");
 
   // Audio EQ State
   const [customEqProfiles, setCustomEqProfiles] = useState<EqProfile[]>(
@@ -325,17 +469,24 @@ function SonaraWorkspace() {
     () => [...BUILTIN_EQ_PROFILES, ...customEqProfiles],
     [customEqProfiles],
   );
-  const [activeEqId, setActiveEqId] = useState<string>('eq-warm-analog');
-  const [eqBands, setEqBands] = useState<number[]>(BUILTIN_EQ_PROFILES[1].bands);
+  const [activeEqId, setActiveEqId] = useState<string>("eq-warm-analog");
+  const [eqBands, setEqBands] = useState<number[]>(
+    BUILTIN_EQ_PROFILES[1].bands,
+  );
   const [eqBass, setEqBass] = useState<number>(BUILTIN_EQ_PROFILES[1].bass);
   const [eqMids, setEqMids] = useState<number>(BUILTIN_EQ_PROFILES[1].mids);
-  const [eqTreble, setEqTreble] = useState<number>(BUILTIN_EQ_PROFILES[1].treble);
+  const [eqTreble, setEqTreble] = useState<number>(
+    BUILTIN_EQ_PROFILES[1].treble,
+  );
 
   // Themes & Preferences
   const [customThemes, setCustomThemes] = useState<ThemeConfig[]>(
     () => initialLocal?.customThemes || [],
   );
-  const allThemes = useMemo(() => [...BUILTIN_THEMES, ...customThemes], [customThemes]);
+  const allThemes = useMemo(
+    () => [...BUILTIN_THEMES, ...customThemes],
+    [customThemes],
+  );
   const [activeThemeId, setActiveThemeId] = useState<string>(
     () => initialLocal?.activeThemeId || BUILTIN_THEMES[0].id,
   );
@@ -344,7 +495,8 @@ function SonaraWorkspace() {
   );
 
   const activeTheme = useMemo(() => {
-    const base = allThemes.find((t) => t.id === activeThemeId) || BUILTIN_THEMES[0];
+    const base =
+      allThemes.find((t) => t.id === activeThemeId) || BUILTIN_THEMES[0];
     return sanitizeThemeConfig({ ...base, ...themeOverrides }, base);
   }, [allThemes, activeThemeId, themeOverrides]);
 
@@ -367,8 +519,8 @@ function SonaraWorkspace() {
   // Firebase Cloud Auth & Sync State
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<
-    'idle' | 'syncing' | 'synced' | 'error'
-  >('idle');
+    "idle" | "syncing" | "synced" | "error"
+  >("idle");
 
   // Spotify OAuth PKCE & Connect State
   const [spotifyStatus, setSpotifyStatus] = useState<SpotifyAuthStatus>({
@@ -380,12 +532,20 @@ function SonaraWorkspace() {
   const [spotifyConnecting, setSpotifyConnecting] = useState(false);
   const [refreshingSpotify, setRefreshingSpotify] = useState(false);
   const [spotifyError, setSpotifyError] = useState<string | null>(null);
-  const [spotifyPlaybackNotice, setSpotifyPlaybackNotice] = useState<string | null>(null);
+  const [spotifyPlaybackNotice, setSpotifyPlaybackNotice] = useState<
+    string | null
+  >(null);
   const [spotifyDevices, setSpotifyDevices] = useState<SpotifyDevice[]>([]);
   const [sdkDeviceId, setSdkDeviceId] = useState<string | null>(null);
-  const [activeDeviceId, setActiveDeviceId] = useState<string | null>('sonara-web');
-  const [loadingPlaylistId, setLoadingPlaylistId] = useState<string | null>(null);
-  const [playlistLoadError, setPlaylistLoadError] = useState<string | null>(null);
+  const [activeDeviceId, setActiveDeviceId] = useState<string | null>(
+    "sonara-web",
+  );
+  const [loadingPlaylistId, setLoadingPlaylistId] = useState<string | null>(
+    null,
+  );
+  const [playlistLoadError, setPlaylistLoadError] = useState<string | null>(
+    null,
+  );
   const popupRef = useRef<Window | null>(null);
   const pollTimerRef = useRef<number | null>(null);
   const sdkControllerRef = useRef<SpotifySdkController | null>(null);
@@ -393,36 +553,30 @@ function SonaraWorkspace() {
   activeTrackIdRef.current = currentTrack.id;
   const tracksRef = useRef<Track[]>(tracks);
   tracksRef.current = tracks;
-  const spotifyAnchorRef = useRef<{ positionSec: number; capturedAtMs: number } | null>(null);
-
-  // Apple Music (MusicKit JS v3) State
-  const [appleStatus, setAppleStatus] = useState<AppleMusicAuthStatus>({
-    connected: false,
-    configured: false,
-    catalogAvailable: true,
-    storefront: 'us',
-  });
-  const [appleConnecting, setAppleConnecting] = useState(false);
-  const [appleError, setAppleError] = useState<string | null>(null);
-  const [applePlaybackActive, setApplePlaybackActive] = useState(false);
+  const spotifyAnchorRef = useRef<{
+    positionSec: number;
+    capturedAtMs: number;
+  } | null>(null);
 
   const spotifyRemoteActive = Boolean(
-    spotifyStatus.connected && activeDeviceId && activeDeviceId !== 'sonara-web',
+    spotifyStatus.connected &&
+    activeDeviceId &&
+    activeDeviceId !== "sonara-web",
   );
 
   const activeSyncOffsetSec = lyricsOffsetsByTrack[currentTrack.id] ?? 0;
   const playbackSourceKind: PlaybackSourceKind =
-    applePlaybackActive && audioEngineKind === 'idle'
-      ? 'apple-full'
-      : spotifyRemoteActive && audioEngineKind === 'idle'
-        ? 'spotify-full'
-        : audioEngineKind === 'preview'
-          ? 'preview'
-          : 'synth';
+    spotifyRemoteActive && audioEngineKind === "idle"
+      ? "spotify-full"
+      : audioEngineKind === "preview"
+        ? "preview"
+        : "synth";
 
   const handleChangeSyncOffset = useCallback(
     (nextOffsetSec: number) => {
-      const clamped = Number(Math.max(-180, Math.min(240, nextOffsetSec)).toFixed(2));
+      const clamped = Number(
+        Math.max(-180, Math.min(240, nextOffsetSec)).toFixed(2),
+      );
       setLyricsOffsetsByTrack((prev) => {
         const updated = { ...prev };
         if (Math.abs(clamped) < 0.01) {
@@ -431,7 +585,10 @@ function SonaraWorkspace() {
           updated[currentTrack.id] = clamped;
         }
         try {
-          window.localStorage.setItem('sonara_lyric_offsets_v1', JSON.stringify(updated));
+          window.localStorage.setItem(
+            "sonara_lyric_offsets_v1",
+            JSON.stringify(updated),
+          );
         } catch {
           // Ignore storage quota errors
         }
@@ -450,33 +607,43 @@ function SonaraWorkspace() {
   // Apply Live CSS Variables & Dark/Light Mode class on <html>
   useEffect(() => {
     const root = document.documentElement;
-    if (activeTheme.mode === 'light') {
-      root.classList.remove('dark');
+    if (activeTheme.mode === "light") {
+      root.classList.remove("dark");
     } else {
-      root.classList.add('dark');
+      root.classList.add("dark");
     }
 
-    const isLight = activeTheme.mode === 'light';
-    root.style.setProperty('--sonara-bg', activeTheme.bgColor);
-    root.style.setProperty('--sonara-surface', activeTheme.surfaceColor);
+    const isLight = activeTheme.mode === "light";
+    root.style.setProperty("--sonara-bg", activeTheme.bgColor);
+    root.style.setProperty("--sonara-surface", activeTheme.surfaceColor);
     root.style.setProperty(
-      '--sonara-surface-elevated',
-      isLight ? '#ECECE7' : activeTheme.mode === 'amoled' ? '#12141A' : '#1C1F26',
+      "--sonara-surface-elevated",
+      isLight
+        ? "#ECECE7"
+        : activeTheme.mode === "amoled"
+          ? "#12141A"
+          : "#1C1F26",
     );
     root.style.setProperty(
-      '--sonara-border',
-      isLight ? 'rgba(17, 19, 23, 0.11)' : 'rgba(255, 255, 255, 0.08)',
+      "--sonara-border",
+      isLight ? "rgba(17, 19, 23, 0.11)" : "rgba(255, 255, 255, 0.08)",
     );
-    root.style.setProperty('--sonara-text', isLight ? '#111317' : '#F4F5F7');
-    root.style.setProperty('--sonara-text-muted', isLight ? '#5A606E' : '#9398A3');
-    root.style.setProperty('--sonara-accent', activeTheme.accentColor);
+    root.style.setProperty("--sonara-text", isLight ? "#111317" : "#F4F5F7");
     root.style.setProperty(
-      '--sonara-accent-contrast',
+      "--sonara-text-muted",
+      isLight ? "#5A606E" : "#9398A3",
+    );
+    root.style.setProperty("--sonara-accent", activeTheme.accentColor);
+    root.style.setProperty(
+      "--sonara-accent-contrast",
       getContrastTextForHex(activeTheme.accentColor),
     );
-    root.style.setProperty('--sonara-glass-alpha', String(activeTheme.glassOpacity));
-    root.style.setProperty('--sonara-blur', `${activeTheme.blurIntensity}px`);
-    root.style.setProperty('--sonara-radius', `${activeTheme.cornerRadius}px`);
+    root.style.setProperty(
+      "--sonara-glass-alpha",
+      String(activeTheme.glassOpacity),
+    );
+    root.style.setProperty("--sonara-blur", `${activeTheme.blurIntensity}px`);
+    root.style.setProperty("--sonara-radius", `${activeTheme.cornerRadius}px`);
 
     const fontMap = {
       jakarta: "'Plus Jakarta Sans', sans-serif",
@@ -484,7 +651,10 @@ function SonaraWorkspace() {
       fraunces: "'Fraunces', serif",
       mono: "'JetBrains Mono', monospace",
     };
-    root.style.setProperty('--sonara-font-body', fontMap[activeTheme.fontFamily]);
+    root.style.setProperty(
+      "--sonara-font-body",
+      fontMap[activeTheme.fontFamily],
+    );
   }, [activeTheme]);
 
   // Persist local workspace state on change
@@ -495,7 +665,7 @@ function SonaraWorkspace() {
       themeOverrides,
       customThemes,
       customEqProfiles,
-      customCollections: playlists.filter((p) => p.source === 'custom'),
+      customCollections: playlists.filter((p) => p.source === "custom"),
       likedTrackIds: Array.from(likedTrackIds),
       preferences,
       onboardingDismissed: !onboardingOpen,
@@ -518,10 +688,10 @@ function SonaraWorkspace() {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (!user) {
-        setCloudSyncStatus('idle');
+        setCloudSyncStatus("idle");
         return;
       }
-      setCloudSyncStatus('syncing');
+      setCloudSyncStatus("syncing");
       try {
         const cloud = await loadCloudWorkspace(user.uid);
         if (cloud) {
@@ -531,24 +701,37 @@ function SonaraWorkspace() {
             setPreferences((prev) => ({
               ...prev,
               ...cloud.preferences,
-              widgets: { ...prev.widgets, ...(cloud.preferences?.widgets || {}) },
-              shortcuts: { ...prev.shortcuts, ...(cloud.preferences?.shortcuts || {}) },
+              widgets: {
+                ...prev.widgets,
+                ...(cloud.preferences?.widgets || {}),
+              },
+              shortcuts: {
+                ...prev.shortcuts,
+                ...(cloud.preferences?.shortcuts || {}),
+              },
             }));
           }
-          if (cloud.customThemes.length > 0) setCustomThemes(cloud.customThemes);
-          if (cloud.customEqProfiles.length > 0) setCustomEqProfiles(cloud.customEqProfiles);
+          if (cloud.customThemes.length > 0)
+            setCustomThemes(cloud.customThemes);
+          if (cloud.customEqProfiles.length > 0)
+            setCustomEqProfiles(cloud.customEqProfiles);
           if (cloud.customCollections.length > 0) {
             setPlaylists((prev) => [
-              ...prev.filter((p) => p.source !== 'custom'),
+              ...prev.filter((p) => p.source !== "custom"),
               ...cloud.customCollections,
             ]);
           }
         } else {
-          await saveCloudUserProfile(user.uid, profile, activeThemeId, preferences);
+          await saveCloudUserProfile(
+            user.uid,
+            profile,
+            activeThemeId,
+            preferences,
+          );
         }
-        setCloudSyncStatus('synced');
+        setCloudSyncStatus("synced");
       } catch {
-        setCloudSyncStatus('error');
+        setCloudSyncStatus("error");
       }
     });
     return unsub;
@@ -559,11 +742,16 @@ function SonaraWorkspace() {
     if (!firebaseUser) return;
     const timer = window.setTimeout(async () => {
       try {
-        setCloudSyncStatus('syncing');
-        await saveCloudUserProfile(firebaseUser.uid, profile, activeThemeId, preferences);
-        setCloudSyncStatus('synced');
+        setCloudSyncStatus("syncing");
+        await saveCloudUserProfile(
+          firebaseUser.uid,
+          profile,
+          activeThemeId,
+          preferences,
+        );
+        setCloudSyncStatus("synced");
       } catch {
-        setCloudSyncStatus('error');
+        setCloudSyncStatus("error");
       }
     }, 1400);
     return () => window.clearTimeout(timer);
@@ -574,9 +762,6 @@ function SonaraWorkspace() {
     if (incoming.length === 0) return;
     setTracks((prev) => mergeUniqueById(incoming, prev));
   }, []);
-
-  const toggleShuffle = useCallback((enable: boolean) => setShuffle(enable), []);
-
 
   // Load Spotify status and library when connected
   const refreshSpotifyState = useCallback(async () => {
@@ -596,7 +781,9 @@ function SonaraWorkspace() {
         });
         const preferredRemote = devices.find((d) => d.is_active) || devices[0];
         if (preferredRemote) {
-          setActiveDeviceId((curr) => (curr === 'sonara-web' ? preferredRemote.id : curr));
+          setActiveDeviceId((curr) =>
+            curr === "sonara-web" ? preferredRemote.id : curr,
+          );
         }
         if (bundle.playlistsError) {
           setPlaylistLoadError(bundle.playlistsError);
@@ -608,7 +795,7 @@ function SonaraWorkspace() {
           setAlbums((prev) =>
             dedupeById([
               ...bundle.albums,
-              ...prev.filter((a) => a.source !== 'spotify'),
+              ...prev.filter((a) => a.source !== "spotify"),
             ]),
           );
         }
@@ -616,7 +803,7 @@ function SonaraWorkspace() {
           setArtists((prev) =>
             dedupeById([
               ...bundle.artists,
-              ...prev.filter((a) => a.source !== 'spotify'),
+              ...prev.filter((a) => a.source !== "spotify"),
             ]),
           );
         }
@@ -636,11 +823,11 @@ function SonaraWorkspace() {
         }
       }
     } catch {
-      setPlaylistLoadError('Unable to refresh your Spotify library right now.');
+      setPlaylistLoadError("Unable to refresh your Spotify library right now.");
     } finally {
       setRefreshingSpotify(false);
     }
-  }, [registerTracks]);
+  }, [registerTracks, sdkDeviceId]);
 
   const handleLoadSpotifyPlaylistTracks = useCallback(
     async (playlistId: string, offset = 0) => {
@@ -696,11 +883,17 @@ function SonaraWorkspace() {
     async (urlOrId: string): Promise<{ ok: boolean; error?: string }> => {
       const res = await fetchSpotifyPlaylistById(urlOrId);
       if (res.error || !res.playlist) {
-        return { ok: false, error: res.error || 'Unable to load Spotify playlist.' };
+        return {
+          ok: false,
+          error: res.error || "Unable to load Spotify playlist.",
+        };
       }
       registerTracks(res.tracks);
       const imported = res.playlist;
-      setPlaylists((prev) => [imported, ...prev.filter((p) => p.id !== imported.id)]);
+      setPlaylists((prev) => [
+        imported,
+        ...prev.filter((p) => p.id !== imported.id),
+      ]);
       setSelectedPlaylistId(imported.id);
       setPlaylistLoadError(null);
       return { ok: true };
@@ -708,118 +901,24 @@ function SonaraWorkspace() {
     [registerTracks],
   );
 
-  const handleOpenPlaylist = useCallback((playlistId: string, externalPlaylist?: Playlist) => {
-    if (externalPlaylist) {
-      setPlaylists((prev) => {
-        if (prev.some((p) => p.id === externalPlaylist.id)) return prev;
-        return [externalPlaylist, ...prev];
-      });
-    }
-    setPlaylistLoadError(null);
-    setSelectedPlaylistId(playlistId);
-    setActiveSection('playlists');
-  }, []);
-
-  // Load Apple Music status & synced user library when connected
-  const refreshAppleMusicState = useCallback(async () => {
-    const status = await fetchAppleMusicStatus();
-    setAppleStatus(status);
-    if (status.connected) {
-      if (status.configured) {
-        const tok = await fetchAppleDeveloperToken();
-        if (tok.developerToken) {
-          ensureAppleMusicKit(tok.developerToken).catch(() => {});
-        }
-      }
-      const bundle = await fetchAppleMusicLibraryBundle();
-      if (bundle.tracks.length > 0) {
-        registerTracks(bundle.tracks);
-      }
-      if (bundle.albums.length > 0) {
-        setAlbums((prev) =>
-          dedupeById([...bundle.albums, ...prev.filter((a) => a.source !== 'apple')]),
-        );
-      }
-      if (bundle.playlists.length > 0) {
+  const handleOpenPlaylist = useCallback(
+    (playlistId: string, externalPlaylist?: Playlist) => {
+      if (externalPlaylist) {
         setPlaylists((prev) => {
-          const existingById = new Map(prev.map((p) => [p.id, p]));
-          const synced = dedupeById(bundle.playlists).map((pl) => {
-            const cached = existingById.get(pl.id);
-            return cached && cached.trackIds.length > 0
-              ? { ...pl, trackIds: cached.trackIds }
-              : pl;
-          });
-          const syncedIds = new Set(synced.map((p) => p.id));
-          return [...synced, ...prev.filter((p) => !syncedIds.has(p.id))];
+          if (prev.some((p) => p.id === externalPlaylist.id)) return prev;
+          return [externalPlaylist, ...prev];
         });
       }
-    }
-  }, [registerTracks]);
-
-  const handleLoadApplePlaylistTracks = useCallback(
-    async (playlistId: string) => {
-      setLoadingPlaylistId(playlistId);
       setPlaylistLoadError(null);
-      const res = await fetchAppleMusicPlaylistTracks(playlistId);
-      if (res.error) {
-        setPlaylistLoadError(res.error);
-      } else {
-        registerTracks(res.tracks);
-        const fetchedIds = res.tracks.map((t) => t.id);
-        setPlaylists((prev) =>
-          prev.map((pl) =>
-            pl.id === playlistId
-              ? { ...pl, trackIds: fetchedIds, totalTracks: fetchedIds.length }
-              : pl,
-          ),
-        );
-      }
-      setLoadingPlaylistId((curr) => (curr === playlistId ? null : curr));
+      setSelectedPlaylistId(playlistId);
+      setActiveSection("playlists");
     },
-    [registerTracks],
+    [],
   );
-
-  const handleConnectAppleMusic = useCallback(async () => {
-    setAppleError(null);
-    setAppleConnecting(true);
-    try {
-      const tok = await fetchAppleDeveloperToken();
-      if (!tok.developerToken) {
-        setAppleError(
-          tok.error ||
-            'Add APPLE_MUSIC_TEAM_ID, APPLE_MUSIC_KEY_ID, and APPLE_MUSIC_PRIVATE_KEY in Settings > Secrets to sign in with Apple MusicKit.',
-        );
-        return;
-      }
-      const userToken = await authorizeAppleMusicKit(tok.developerToken);
-      const saved = await saveAppleMusicUserSession(userToken);
-      if (!saved.connected) {
-        setAppleError(saved.error || 'Could not establish Apple Music session.');
-        return;
-      }
-      setAppleError(null);
-      setOnboardingOpen(false);
-      await refreshAppleMusicState();
-    } catch (err) {
-      setAppleError(
-        err instanceof Error ? err.message : 'Unable to authorize Apple Music via MusicKit.',
-      );
-    } finally {
-      setAppleConnecting(false);
-    }
-  }, [refreshAppleMusicState]);
-
-  const handleDisconnectAppleMusic = useCallback(async () => {
-    await disconnectAppleMusic();
-    await unauthorizeAppleMusicKit();
-    setApplePlaybackActive(false);
-    setAppleStatus((prev) => ({ ...prev, connected: false }));
-  }, []);
 
   useEffect(() => {
     refreshSpotifyState();
-    void refreshAppleMusicState();
-  }, [refreshSpotifyState, refreshAppleMusicState]);
+  }, [refreshSpotifyState]);
 
   // Load curated Spotify playlists on startup so real playlists & tracks replace mock songs
   useEffect(() => {
@@ -830,7 +929,7 @@ function SonaraWorkspace() {
           fetchSpotifyPlaylistById(id).catch(() => ({
             playlist: null,
             tracks: [] as Track[],
-            error: 'Failed to load curated playlist',
+            error: "Failed to load curated playlist",
           })),
         ),
       );
@@ -844,7 +943,7 @@ function SonaraWorkspace() {
         if (res.playlist && res.tracks.length > 0) {
           loadedPlaylists.push({
             ...res.playlist,
-            curator: res.playlist.curator || 'SONARA Curated',
+            curator: res.playlist.curator || "SONARA Curated",
           });
         }
         if (res.tracks.length > 0) {
@@ -855,16 +954,19 @@ function SonaraWorkspace() {
       // Populate curated playlists from accessible public playlists (excludes restricted 37i9dQZF1* IDs)
       if (loadedPlaylists.length < 4 || loadedTracks.length === 0) {
         const searchQueries = [
-          'Top Hits 2026',
-          'lofi chill beats',
-          'Hip Hop Central',
-          'Late Night Electronic',
-          'Indie Pop Chill',
-          'Rock Classics',
+          "Top Hits 2026",
+          "lofi chill beats",
+          "Hip Hop Central",
+          "Late Night Electronic",
+          "Indie Pop Chill",
+          "Rock Classics",
         ];
         const searchResults = await Promise.all(
           searchQueries.map((q) =>
-            searchSpotifyCatalog(q, { limit: 8, types: 'playlist,track' }).catch(() => ({
+            searchSpotifyCatalog(q, {
+              limit: 8,
+              types: "playlist,track",
+            }).catch(() => ({
               tracks: [] as Track[],
               albums: [],
               artists: [],
@@ -880,7 +982,7 @@ function SonaraWorkspace() {
           }
           const accessiblePl = sr.playlists.find(
             (pl) =>
-              !pl.id.startsWith('37i9dQZF1') &&
+              !pl.id.startsWith("37i9dQZF1") &&
               (pl.totalTracks ?? pl.trackIds.length) > 0 &&
               !loadedPlaylists.some((existing) => existing.id === pl.id),
           );
@@ -895,7 +997,9 @@ function SonaraWorkspace() {
         setCurrentTrack((curr) =>
           curr.id === EMPTY_BOOT_TRACK.id ? loadedTracks[0] : curr,
         );
-        setQueue((curr) => (curr.length === 0 ? loadedTracks.slice(1, 8) : curr));
+        setQueue((curr) =>
+          curr.length === 0 ? loadedTracks.slice(1, 8) : curr,
+        );
       }
 
       if (loadedPlaylists.length > 0) {
@@ -925,24 +1029,24 @@ function SonaraWorkspace() {
     const onMessage = (event: MessageEvent) => {
       if (!isTrustedOAuthOrigin(event.origin)) return;
       if (!popupRef.current || event.source !== popupRef.current) return;
-      if (event.data?.type === 'OAUTH_AUTH_SUCCESS') {
+      if (event.data?.type === "OAUTH_AUTH_SUCCESS") {
         stopPolling();
         popupRef.current = null;
         setSpotifyConnecting(false);
         setSpotifyError(null);
         setOnboardingOpen(false);
         refreshSpotifyState();
-      } else if (event.data?.type === 'OAUTH_AUTH_ERROR') {
+      } else if (event.data?.type === "OAUTH_AUTH_ERROR") {
         stopPolling();
         popupRef.current = null;
         setSpotifyConnecting(false);
-        setSpotifyError(event.data.error || 'Spotify authorization failed.');
+        setSpotifyError(event.data.error || "Spotify authorization failed.");
       }
     };
 
-    window.addEventListener('message', onMessage);
+    window.addEventListener("message", onMessage);
     return () => {
-      window.removeEventListener('message', onMessage);
+      window.removeEventListener("message", onMessage);
       stopPolling();
     };
   }, [refreshSpotifyState]);
@@ -956,14 +1060,20 @@ function SonaraWorkspace() {
         setSpotifyConnecting(false);
         setSpotifyError(
           data.error ||
-            'Add SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in Settings > Secrets to authorize Spotify.',
+            "Add SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in Settings > Secrets to authorize Spotify.",
         );
         return;
       }
-      const popup = window.open(data.url, 'sonara_spotify_oauth', 'width=560,height=720');
+      const popup = window.open(
+        data.url,
+        "sonara_spotify_oauth",
+        "width=560,height=720",
+      );
       if (!popup) {
         setSpotifyConnecting(false);
-        setSpotifyError('Popups were blocked by your browser. Please allow popups and try again.');
+        setSpotifyError(
+          "Popups were blocked by your browser. Please allow popups and try again.",
+        );
         return;
       }
       popupRef.current = popup;
@@ -979,7 +1089,7 @@ function SonaraWorkspace() {
       }, 500);
     } catch {
       setSpotifyConnecting(false);
-      setSpotifyError('Unable to initiate Spotify OAuth PKCE flow.');
+      setSpotifyError("Unable to initiate Spotify OAuth PKCE flow.");
     }
   };
 
@@ -990,11 +1100,10 @@ function SonaraWorkspace() {
     setSdkDeviceId(null);
     setSpotifyStatus((prev) => ({ ...prev, connected: false, profile: null }));
     setSpotifyDevices([]);
-    setActiveDeviceId('sonara-web');
+    setActiveDeviceId("sonara-web");
   };
 
   // Initialize official Spotify Web Playback SDK whenever Spotify is connected
-  // (Spotify's 2026 /v1/me API omits `product`, so we initialize directly and let Spotify's SDK verify Premium)
   useEffect(() => {
     if (!spotifyStatus.connected) {
       sdkControllerRef.current?.disconnect();
@@ -1011,17 +1120,28 @@ function SonaraWorkspace() {
         if (cancelled) return;
         setSdkDeviceId(deviceId);
         setSpotifyPlaybackNotice(null);
+        const savedVol = (() => {
+          try {
+            if (window.localStorage.getItem("sonara.muted") === "true")
+              return 0;
+            const v = Number(window.localStorage.getItem("sonara.volume"));
+            return Number.isFinite(v) && v >= 0 && v <= 1 ? v : volume;
+          } catch {
+            return volume;
+          }
+        })();
+        sdkControllerRef.current?.setVolume(savedVol);
         setSpotifyDevices((prev) => {
           const entry: SpotifyDevice = {
             id: deviceId,
-            name: 'SONARA Web Player (Full Spotify)',
-            type: 'Computer',
+            name: "SONARA Web Player (Full Spotify)",
+            type: "Computer",
             is_active: true,
-            volume_percent: Math.round(volume * 100),
+            volume_percent: Math.round(savedVol * 100),
           };
           return [entry, ...prev.filter((d) => d.id !== deviceId)];
         });
-        setActiveDeviceId((curr) => (curr === 'sonara-web' ? deviceId : curr));
+        setActiveDeviceId((curr) => (curr === "sonara-web" ? deviceId : curr));
         transferSpotifyPlayback(deviceId, false).catch(() => {});
       },
       onNotReady: () => {
@@ -1031,25 +1151,46 @@ function SonaraWorkspace() {
       onError: (err) => {
         if (cancelled) return;
         const inIframe = window.self !== window.top;
-        if (err.type === 'initialization') {
+        if (err.type === "initialization") {
           setSpotifyPlaybackNotice(
             inIframe
-              ? 'Browser DRM for in-tab Spotify streaming is blocked inside the embedded preview frame. Open SONARA in its own browser tab, or open Spotify on your phone/desktop and click Refresh in Output Devices.'
-              : 'Spotify Web Player could not initialize in this browser. Make sure DRM (Protected Content) is enabled, or select an open Spotify app under Output Devices.',
+              ? "Browser DRM for in-tab Spotify streaming is blocked inside the embedded preview frame. Open SONARA in its own browser tab, or open Spotify on your phone/desktop and click Refresh in Output Devices."
+              : "Spotify Web Player could not initialize in this browser. Make sure DRM (Protected Content) is enabled, or select an open Spotify app under Output Devices.",
           );
-        } else if (err.type === 'authentication') {
+        } else if (err.type === "authentication") {
           setSpotifyPlaybackNotice(
-            'Spotify streaming permission needs a fresh login. Disconnect and reconnect Spotify in Profile to enable full-track playback.',
+            "Spotify streaming permission needs a fresh login. Disconnect and reconnect Spotify in Profile to enable full-track playback.",
           );
-        } else if (err.type === 'account') {
-          setSpotifyPlaybackNotice('Full Spotify playback requires an active Spotify Premium plan.');
+        } else if (err.type === "account") {
+          setSpotifyPlaybackNotice(
+            "Full Spotify playback requires an active Spotify Premium plan.",
+          );
         } else {
           setSpotifyPlaybackNotice(err.message);
         }
       },
       onStateChange: (st) => {
         if (cancelled) return;
-        if (typeof st.positionMs === 'number') {
+        const prevSec = spotifyAnchorRef.current?.positionSec ?? 0;
+        const durSec = currentTrackRef.current.durationSec;
+
+        if (
+          st.paused &&
+          st.positionMs === 0 &&
+          prevSec > 2 &&
+          durSec > 0 &&
+          prevSec >= durSec - 3
+        ) {
+          spotifyAnchorRef.current = null;
+          if (repeatRef.current === "one") {
+            playTrackRef.current(currentTrackRef.current);
+          } else {
+            handleNextRef.current();
+          }
+          return;
+        }
+
+        if (typeof st.positionMs === "number") {
           const sec = st.positionMs / 1000;
           spotifyAnchorRef.current = {
             positionSec: sec,
@@ -1060,7 +1201,9 @@ function SonaraWorkspace() {
         if (st.trackUri) {
           setCurrentTrack((curr) => {
             if (curr.spotifyUri === st.trackUri) return curr;
-            const matched = tracksRef.current.find((t) => t.spotifyUri === st.trackUri);
+            const matched = tracksRef.current.find(
+              (t) => t.spotifyUri === st.trackUri,
+            );
             if (matched) {
               activeTrackIdRef.current = matched.id;
               return matched;
@@ -1070,20 +1213,20 @@ function SonaraWorkspace() {
                 id: `sp-${st.trackMeta.id}`,
                 title: st.trackMeta.name,
                 artist: st.trackMeta.artist,
-                artistId: 'spotify-sdk-artist',
+                artistId: "spotify-sdk-artist",
                 album: st.trackMeta.album,
-                albumId: 'spotify-sdk-album',
+                albumId: "spotify-sdk-album",
                 artworkUrl: st.trackMeta.artworkUrl,
-                accentHex: '#1DB954',
+                accentHex: "#1DB954",
                 durationSec: st.trackMeta.durationSec,
                 year: 2026,
                 bpm: 112,
-                genre: 'Spotify Mix',
-                mood: 'Focus',
-                decade: '2020s',
-                bitrateLabel: 'Spotify Stream',
+                genre: "Spotify Mix",
+                mood: "Focus",
+                decade: "2020s",
+                bitrateLabel: "Spotify Stream",
                 spotifyUri: st.trackUri,
-                source: 'spotify',
+                source: "spotify",
               };
               activeTrackIdRef.current = synthesized.id;
               registerTracks([synthesized]);
@@ -1126,20 +1269,113 @@ function SonaraWorkspace() {
 
   // Sync Web Audio EQ & volume
   useEffect(() => {
-    const effective = computeEqBandsFromMacros(eqBands, eqBass, eqMids, eqTreble);
+    const effective = computeEqBandsFromMacros(
+      eqBands,
+      eqBass,
+      eqMids,
+      eqTreble,
+    );
     sonaraAudioEngine.setEqBands(effective);
   }, [eqBands, eqBass, eqMids, eqTreble]);
 
   useEffect(() => {
     sonaraAudioEngine.setVolume(volume, muted);
     sdkControllerRef.current?.setVolume(muted ? 0 : volume);
-    setAppleMusicVolume(muted ? 0 : volume);
   }, [volume, muted]);
+
+  const executeTrackPlayback = useCallback(
+    (targetTrack: Track, resetPosition = true) => {
+      sonaraAudioEngine.stopAll();
+      sonaraAudioEngine.pause();
+      sdkControllerRef.current?.activateElement();
+      registerTracks([targetTrack]);
+      activeTrackIdRef.current = targetTrack.id;
+      spotifyAnchorRef.current = null;
+      setCurrentTrack(targetTrack);
+      if (resetPosition) {
+        setCurrentTimeSec(0);
+      }
+      setIsPlaying(true);
+
+      const resolvedSpotifyDeviceId =
+        activeDeviceId && activeDeviceId !== "sonara-web"
+          ? activeDeviceId
+          : sdkDeviceId ||
+            spotifyDevices.find((d) => d.is_active)?.id ||
+            spotifyDevices[0]?.id ||
+            null;
+
+      if (
+        spotifyStatus.connected &&
+        targetTrack.spotifyUri &&
+        resolvedSpotifyDeviceId
+      ) {
+        if (activeDeviceId !== resolvedSpotifyDeviceId) {
+          setActiveDeviceId(resolvedSpotifyDeviceId);
+        }
+        controlSpotifyPlayback("play", {
+          uris: [targetTrack.spotifyUri],
+          deviceId: resolvedSpotifyDeviceId,
+        }).then((result) => {
+          if (!result.ok && activeTrackIdRef.current === targetTrack.id) {
+            sonaraAudioEngine.stopAll();
+            sonaraAudioEngine.play(targetTrack);
+          }
+        });
+      } else {
+        if (sdkDeviceId) {
+          sdkControllerRef.current?.pause();
+        }
+        sonaraAudioEngine.play(targetTrack);
+      }
+    },
+    [
+      registerTracks,
+      activeDeviceId,
+      sdkDeviceId,
+      spotifyDevices,
+      spotifyStatus.connected,
+    ],
+  );
+
+  const schedulePlaylistNavBuffer = useCallback((commitFn: () => void) => {
+    pendingPlaylistCommitRef.current = commitFn;
+    if (playlistNavDebounceRef.current !== null) {
+      window.clearTimeout(playlistNavDebounceRef.current);
+    }
+    playlistNavDebounceRef.current = window.setTimeout(() => {
+      playlistNavDebounceRef.current = null;
+      const fn = pendingPlaylistCommitRef.current;
+      pendingPlaylistCommitRef.current = null;
+      fn?.();
+    }, 1000);
+  }, []);
 
   // Core Playback Controls
   const playTrack = useCallback(
     (track: Track) => {
       registerTracks([track]);
+      setRedoStack([]);
+      const outgoing = currentTrackRef.current;
+      const canRecordOutgoing = Boolean(
+        outgoing &&
+        outgoing.id !== EMPTY_BOOT_TRACK.id &&
+        outgoing.id !== track.id,
+      );
+      if (canRecordOutgoing && outgoing) {
+        setPlayedStack((prev) => {
+          const top = prev[prev.length - 1];
+          if (top && top.id === outgoing.id) return prev;
+          return [...prev.slice(-199), outgoing];
+        });
+        if (activePlaylistSessionIdRef.current) {
+          setPlaylistPlayedStack((prev) => {
+            const top = prev[prev.length - 1];
+            if (top && top.id === outgoing.id) return prev;
+            return [...prev.slice(-199), outgoing];
+          });
+        }
+      }
       activeTrackIdRef.current = track.id;
       spotifyAnchorRef.current = null;
       setCurrentTrack(track);
@@ -1149,49 +1385,35 @@ function SonaraWorkspace() {
       setHistory((prev) => [
         {
           trackId: track.id,
-          playedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          playedAt: new Date().toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
           durationListenedSec: 0,
         },
         ...prev.slice(0, 29),
       ]);
 
-      // Unlock Spotify Web Playback SDK audio element synchronously inside the user click gesture
       sdkControllerRef.current?.activateElement();
 
-      // 1. Apple Music full-track playback via MusicKit JS v3 when signed into Apple Music
-      if (appleStatus.connected && track.appleMusicId) {
-        if (sdkDeviceId && activeDeviceId === sdkDeviceId) {
-          sdkControllerRef.current?.pause();
-        }
-        sonaraAudioEngine.stopAll();
-        setApplePlaybackActive(true);
-        playAppleMusicSong(track.appleMusicId).then((ok) => {
-          if (!ok && activeTrackIdRef.current === track.id) {
-            setApplePlaybackActive(false);
-            sonaraAudioEngine.play(track);
-          }
-        });
-        return;
-      }
-
-      setApplePlaybackActive(false);
-      pauseAppleMusic();
-
-      // 2. Prefer selected Spotify device, then ready SDK player, then any available Spotify Connect device
       const resolvedSpotifyDeviceId =
-        activeDeviceId && activeDeviceId !== 'sonara-web'
+        activeDeviceId && activeDeviceId !== "sonara-web"
           ? activeDeviceId
           : sdkDeviceId ||
             spotifyDevices.find((d) => d.is_active)?.id ||
             spotifyDevices[0]?.id ||
             null;
 
-      if (spotifyStatus.connected && track.spotifyUri && resolvedSpotifyDeviceId) {
+      if (
+        spotifyStatus.connected &&
+        track.spotifyUri &&
+        resolvedSpotifyDeviceId
+      ) {
         if (activeDeviceId !== resolvedSpotifyDeviceId) {
           setActiveDeviceId(resolvedSpotifyDeviceId);
         }
         sonaraAudioEngine.stopAll();
-        controlSpotifyPlayback('play', {
+        controlSpotifyPlayback("play", {
           uris: [track.spotifyUri],
           deviceId: resolvedSpotifyDeviceId,
         }).then((result) => {
@@ -1202,23 +1424,27 @@ function SonaraWorkspace() {
           if (activeTrackIdRef.current === track.id) {
             if (result.status === 401 || result.status === 403) {
               setSpotifyPlaybackNotice(
-                'Spotify rejected playback control. Disconnect and reconnect Spotify in Profile so playback permissions refresh.',
+                "Spotify rejected playback control. Disconnect and reconnect Spotify in Profile so playback permissions refresh.",
               );
             } else if (result.status === 404) {
               setSpotifyPlaybackNotice(
-                'No active Spotify device responded. Open Spotify on your phone/desktop or open SONARA in a standalone browser tab, then click Refresh in Output Devices.',
+                "No active Spotify device responded. Open Spotify on your phone/desktop or open SONARA in a standalone browser tab, then click Refresh in Output Devices.",
               );
             } else if (result.message) {
               setSpotifyPlaybackNotice(result.message);
             }
-            // Seamlessly fall back to the real song audio preview so the chosen song still plays
             sonaraAudioEngine.play(track);
           }
         });
       } else {
-        if (spotifyStatus.connected && track.spotifyUri && !resolvedSpotifyDeviceId && !spotifyPlaybackNotice) {
+        if (
+          spotifyStatus.connected &&
+          track.spotifyUri &&
+          !resolvedSpotifyDeviceId &&
+          !spotifyPlaybackNotice
+        ) {
           setSpotifyPlaybackNotice(
-            'Playing 30s preview because no Spotify playback device is ready yet. Open Spotify on any device (or open SONARA in a full browser tab) and click Refresh in Output Devices for full tracks.',
+            "Playing 30s preview because no Spotify playback device is ready yet. Open Spotify on any device (or open SONARA in a full browser tab) and click Refresh in Output Devices for full tracks.",
           );
         }
         if (sdkDeviceId && activeDeviceId === sdkDeviceId) {
@@ -1228,7 +1454,6 @@ function SonaraWorkspace() {
       }
     },
     [
-      appleStatus.connected,
       spotifyStatus.connected,
       activeDeviceId,
       sdkDeviceId,
@@ -1242,23 +1467,16 @@ function SonaraWorkspace() {
     sdkControllerRef.current?.activateElement();
     setIsPlaying((prev) => {
       const next = !prev;
-      if (applePlaybackActive && currentTrack.appleMusicId) {
-        if (next) {
-          resumeAppleMusic().then((ok) => {
-            if (!ok) {
-              setApplePlaybackActive(false);
-              sonaraAudioEngine.play(currentTrack, currentTimeSec);
-            }
-          });
-        } else {
-          pauseAppleMusic();
-        }
-      } else if (spotifyRemoteActive && currentTrack.spotifyUri) {
-        if (sdkDeviceId && activeDeviceId === sdkDeviceId && sdkControllerRef.current) {
+      if (spotifyRemoteActive && currentTrack.spotifyUri) {
+        if (
+          sdkDeviceId &&
+          activeDeviceId === sdkDeviceId &&
+          sdkControllerRef.current
+        ) {
           if (next) sdkControllerRef.current.resume();
           else sdkControllerRef.current.pause();
         } else {
-          controlSpotifyPlayback(next ? 'play' : 'pause', {
+          controlSpotifyPlayback(next ? "play" : "pause", {
             deviceId: activeDeviceId || undefined,
           }).then((res) => {
             if (!res.ok) {
@@ -1274,12 +1492,80 @@ function SonaraWorkspace() {
       }
       return next;
     });
-  }, [applePlaybackActive, currentTrack, currentTimeSec, spotifyRemoteActive, activeDeviceId, sdkDeviceId]);
+  }, [
+    currentTrack,
+    currentTimeSec,
+    spotifyRemoteActive,
+    activeDeviceId,
+    sdkDeviceId,
+  ]);
 
   const handleNext = useCallback(() => {
+    const isInPlaylistSession = Boolean(activePlaylistSessionIdRef.current);
+
+    if (redoStack.length > 0) {
+      const nextFromRedo = redoStack[redoStack.length - 1];
+      setRedoStack((prev) => prev.slice(0, -1));
+      if (nextFromRedo && nextFromRedo.id !== currentTrack.id) {
+        const outgoing = currentTrackRef.current;
+        if (outgoing && outgoing.id !== EMPTY_BOOT_TRACK.id) {
+          setPlayedStack((prev) => {
+            const top = prev[prev.length - 1];
+            if (top && top.id === outgoing.id) return prev;
+            return [...prev.slice(-199), outgoing];
+          });
+          if (isInPlaylistSession) {
+            setPlaylistPlayedStack((prev) => {
+              const top = prev[prev.length - 1];
+              if (top && top.id === outgoing.id) return prev;
+              return [...prev.slice(-199), outgoing];
+            });
+          }
+        }
+
+        if (isInPlaylistSession) {
+          activeTrackIdRef.current = nextFromRedo.id;
+          setCurrentTrack(nextFromRedo);
+          setCurrentTimeSec(0);
+          schedulePlaylistNavBuffer(() =>
+            executeTrackPlayback(nextFromRedo, true),
+          );
+          return;
+        }
+
+        executeTrackPlayback(nextFromRedo, true);
+        return;
+      }
+    }
+
     if (queue.length > 0) {
       const [nextTrack, ...rest] = queue;
       setQueue(rest);
+      if (isInPlaylistSession) {
+        const outgoing = currentTrackRef.current;
+        setRedoStack([]);
+        if (
+          outgoing &&
+          outgoing.id !== EMPTY_BOOT_TRACK.id &&
+          outgoing.id !== nextTrack.id
+        ) {
+          setPlayedStack((prev) => {
+            const top = prev[prev.length - 1];
+            if (top && top.id === outgoing.id) return prev;
+            return [...prev.slice(-199), outgoing];
+          });
+          setPlaylistPlayedStack((prev) => {
+            const top = prev[prev.length - 1];
+            if (top && top.id === outgoing.id) return prev;
+            return [...prev.slice(-199), outgoing];
+          });
+        }
+        activeTrackIdRef.current = nextTrack.id;
+        setCurrentTrack(nextTrack);
+        setCurrentTimeSec(0);
+        schedulePlaylistNavBuffer(() => executeTrackPlayback(nextTrack, true));
+        return;
+      }
       playTrack(nextTrack);
       return;
     }
@@ -1289,20 +1575,43 @@ function SonaraWorkspace() {
       ? Math.floor(Math.random() * tracks.length)
       : (idx + 1) % tracks.length;
     const candidate = tracks[nextIdx];
-    if (candidate) playTrack(candidate);
-  }, [queue, shuffle, tracks, currentTrack.id, playTrack]);
-
-  const handlePrev = useCallback(() => {
-    if (currentTimeSec > 4 || tracks.length === 0) {
+    if (!candidate) return;
+    if (isInPlaylistSession) {
+      const outgoing = currentTrackRef.current;
+      setRedoStack([]);
+      if (
+        outgoing &&
+        outgoing.id !== EMPTY_BOOT_TRACK.id &&
+        outgoing.id !== candidate.id
+      ) {
+        setPlayedStack((prev) => {
+          const top = prev[prev.length - 1];
+          if (top && top.id === outgoing.id) return prev;
+          return [...prev.slice(-199), outgoing];
+        });
+        setPlaylistPlayedStack((prev) => {
+          const top = prev[prev.length - 1];
+          if (top && top.id === outgoing.id) return prev;
+          return [...prev.slice(-199), outgoing];
+        });
+      }
+      activeTrackIdRef.current = candidate.id;
+      setCurrentTrack(candidate);
       setCurrentTimeSec(0);
+      schedulePlaylistNavBuffer(() => executeTrackPlayback(candidate, true));
       return;
     }
-    const idx = tracks.findIndex((t) => t.id === currentTrack.id);
-    const prevIdx = (idx - 1 + tracks.length) % tracks.length;
-    const candidate = tracks[prevIdx];
-    if (candidate) playTrack(candidate);
-  }, [currentTimeSec, tracks, currentTrack.id, playTrack]);
-
+    playTrack(candidate);
+  }, [
+    redoStack,
+    queue,
+    shuffle,
+    tracks,
+    currentTrack.id,
+    playTrack,
+    executeTrackPlayback,
+    schedulePlaylistNavBuffer,
+  ]);
   const handleSeek = useCallback(
     (sec: number) => {
       const clamped = Math.max(0, Math.min(currentTrack.durationSec, sec));
@@ -1312,23 +1621,114 @@ function SonaraWorkspace() {
         capturedAtMs: performance.now(),
       };
       sonaraAudioEngine.seek(clamped);
-      if (applePlaybackActive) {
-        seekAppleMusic(clamped);
-      } else if (spotifyRemoteActive) {
-        if (sdkDeviceId && activeDeviceId === sdkDeviceId && sdkControllerRef.current) {
+      if (spotifyRemoteActive) {
+        if (
+          sdkDeviceId &&
+          activeDeviceId === sdkDeviceId &&
+          sdkControllerRef.current
+        ) {
           sdkControllerRef.current.seek(clamped * 1000);
         } else {
-          controlSpotifyPlayback('seek', {
+          controlSpotifyPlayback("seek", {
             positionMs: clamped * 1000,
             deviceId: activeDeviceId || undefined,
           });
         }
       }
     },
-    [applePlaybackActive, currentTrack.durationSec, spotifyRemoteActive, activeDeviceId, sdkDeviceId],
+    [
+      currentTrack.durationSec,
+      spotifyRemoteActive,
+      activeDeviceId,
+      sdkDeviceId,
+    ],
   );
 
-  // High-precision drift-free playback clock locked to real audio / Apple MusicKit / Spotify SDK / Spotify Connect
+  const handlePrev = useCallback(() => {
+    if (currentTimeSec > 4) {
+      handleSeek(0);
+      return;
+    }
+
+    const usePlaylistSession = Boolean(activePlaylistSessionId);
+    const activeBackStack = usePlaylistSession
+      ? playlistPlayedStack
+      : playedStack;
+
+    if (activeBackStack.length === 0) {
+      handleSeek(0);
+      setIsPlaying(true);
+      return;
+    }
+
+    if (activeBackStack.length > 0) {
+      const previousTrack = activeBackStack[activeBackStack.length - 1];
+      if (
+        activeBackStack.length === 1 &&
+        previousTrack &&
+        previousTrack.id === currentTrack.id
+      ) {
+        handleSeek(0);
+        setIsPlaying(true);
+        return;
+      }
+      if (usePlaylistSession) {
+        setPlaylistPlayedStack((prev) => prev.slice(0, -1));
+      } else {
+        setPlayedStack((prev) => prev.slice(0, -1));
+      }
+      if (previousTrack && previousTrack.id !== currentTrack.id) {
+        const outgoing = currentTrackRef.current;
+        if (outgoing && outgoing.id !== EMPTY_BOOT_TRACK.id) {
+          setRedoStack((prev) => {
+            const top = prev[prev.length - 1];
+            if (top && top.id === outgoing.id) return prev;
+            return [...prev.slice(-199), outgoing];
+          });
+        }
+
+        if (usePlaylistSession) {
+          activeTrackIdRef.current = previousTrack.id;
+          setCurrentTrack(previousTrack);
+          setCurrentTimeSec(0);
+          schedulePlaylistNavBuffer(() =>
+            executeTrackPlayback(previousTrack, true),
+          );
+          return;
+        }
+
+        executeTrackPlayback(previousTrack, true);
+        return;
+      }
+    }
+
+    if (tracks.length === 0) return;
+    const idx = tracks.findIndex((t) => t.id === currentTrack.id);
+    const prevIdx = (idx - 1 + tracks.length) % tracks.length;
+    const candidate = tracks[prevIdx];
+    if (candidate) playTrack(candidate);
+  }, [
+    currentTimeSec,
+    handleSeek,
+    activePlaylistSessionId,
+    playlistPlayedStack,
+    playedStack,
+    currentTrack.id,
+    tracks,
+    playTrack,
+    executeTrackPlayback,
+    schedulePlaylistNavBuffer,
+  ]);
+  const handleNextRef = useRef(handleNext);
+  handleNextRef.current = handleNext;
+  const repeatRef = useRef(repeat);
+  repeatRef.current = repeat;
+  const playTrackRef = useRef(playTrack);
+  playTrackRef.current = playTrack;
+  const currentTrackRef = useRef(currentTrack);
+  currentTrackRef.current = currentTrack;
+
+  // High-precision drift-free playback clock locked to real audio / Spotify SDK / Spotify Connect
   useEffect(() => {
     if (!isPlaying) return;
 
@@ -1342,18 +1742,7 @@ function SonaraWorkspace() {
 
       const snap = sonaraAudioEngine.getPlaybackSnapshot();
 
-      // 0. Apple MusicKit JS v3 full-track playback: lock directly to currentPlaybackTime
-      if (applePlaybackActive && snap.kind === 'idle') {
-        const mkState = getAppleMusicPlaybackState();
-        if (mkState) {
-          setCurrentTimeSec(Math.min(currentTrack.durationSec, Math.max(0, mkState.currentTimeSec)));
-          setSessionMinutes((m) => m + dtSec / 60);
-          return;
-        }
-      }
-
-      // 1. Official HTMLAudio preview element: lock directly to audio.currentTime (zero drift)
-      if (snap.kind === 'preview') {
+      if (snap.kind === "preview") {
         if (snap.isBuffering) {
           return;
         }
@@ -1364,8 +1753,12 @@ function SonaraWorkspace() {
         }
       }
 
-      // 2. Spotify Web Playback SDK (full track): poll real SDK state every 450ms + interpolate
-      if (spotifyRemoteActive && sdkDeviceId && activeDeviceId === sdkDeviceId && sdkControllerRef.current) {
+      if (
+        spotifyRemoteActive &&
+        sdkDeviceId &&
+        activeDeviceId === sdkDeviceId &&
+        sdkControllerRef.current
+      ) {
         if (now - lastRemotePollMs >= 450) {
           lastRemotePollMs = now;
           sdkControllerRef.current.getPlaybackState().then((st) => {
@@ -1380,14 +1773,27 @@ function SonaraWorkspace() {
           const interpolated =
             spotifyAnchorRef.current.positionSec +
             (now - spotifyAnchorRef.current.capturedAtMs) / 1000;
-          setCurrentTimeSec(Math.min(currentTrack.durationSec, Math.max(0, interpolated)));
+          if (
+            currentTrack.durationSec > 0 &&
+            interpolated >= currentTrack.durationSec - 0.15
+          ) {
+            spotifyAnchorRef.current = null;
+            if (repeat === "one") {
+              handleSeek(0);
+            } else {
+              handleNext();
+            }
+            return;
+          }
+          setCurrentTimeSec(
+            Math.min(currentTrack.durationSec, Math.max(0, interpolated)),
+          );
           setSessionMinutes((m) => m + dtSec / 60);
           return;
         }
       }
 
-      // 3. Remote Spotify Connect device (phone/desktop): re-anchor every 2.5s + interpolate
-      if (spotifyRemoteActive && snap.kind === 'idle') {
+      if (spotifyRemoteActive && snap.kind === "idle") {
         if (now - lastRemotePollMs >= 2500) {
           lastRemotePollMs = now;
           fetchSpotifyPlaybackState().then((st) => {
@@ -1402,17 +1808,30 @@ function SonaraWorkspace() {
           const interpolated =
             spotifyAnchorRef.current.positionSec +
             (now - spotifyAnchorRef.current.capturedAtMs) / 1000;
-          setCurrentTimeSec(Math.min(currentTrack.durationSec, Math.max(0, interpolated)));
+          if (
+            currentTrack.durationSec > 0 &&
+            interpolated >= currentTrack.durationSec - 0.15
+          ) {
+            spotifyAnchorRef.current = null;
+            if (repeat === "one") {
+              handleSeek(0);
+            } else {
+              handleNext();
+            }
+            return;
+          }
+          setCurrentTimeSec(
+            Math.min(currentTrack.durationSec, Math.max(0, interpolated)),
+          );
           setSessionMinutes((m) => m + dtSec / 60);
           return;
         }
       }
 
-      // 4. Built-in SONARA synth studio track: advance with exact performance.now() delta
       setCurrentTimeSec((prev) => {
         const next = prev + dtSec;
         if (next >= currentTrack.durationSec) {
-          if (repeat === 'one') return 0;
+          if (repeat === "one") return 0;
           handleNext();
           return 0;
         }
@@ -1427,7 +1846,7 @@ function SonaraWorkspace() {
     currentTrack.durationSec,
     repeat,
     handleNext,
-    applePlaybackActive,
+    handleSeek,
     spotifyRemoteActive,
     sdkDeviceId,
     activeDeviceId,
@@ -1437,11 +1856,11 @@ function SonaraWorkspace() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
-      const pressed = e.code === 'Space' ? 'Space' : e.key.toLowerCase();
-      if (pressed === '?') {
+      const pressed = e.code === "Space" ? "Space" : e.key.toLowerCase();
+      if (pressed === "?") {
         e.preventDefault();
         setShortcutsOpen((v) => !v);
         return;
@@ -1466,16 +1885,20 @@ function SonaraWorkspace() {
         setPlayerExpanded((f) => !f);
       } else if (pressed === preferences.shortcuts.openLyrics) {
         e.preventDefault();
-        setActiveSection('lyrics');
+        setActiveSection("lyrics");
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, [preferences.shortcuts, handleTogglePlay, handleNext, handlePrev]);
 
   const activeLyricLine = useMemo(() => {
-    if (lyrics.status !== 'synchronized') return null;
-    const idx = findActiveLyricIndex(lyrics.lines, currentTimeSec, activeSyncOffsetSec);
+    if (lyrics.status !== "synchronized") return null;
+    const idx = findActiveLyricIndex(
+      lyrics.lines,
+      currentTimeSec,
+      activeSyncOffsetSec,
+    );
     return idx >= 0 ? lyrics.lines[idx] : null;
   }, [lyrics, currentTimeSec, activeSyncOffsetSec]);
 
@@ -1492,7 +1915,8 @@ function SonaraWorkspace() {
   const handleRandomDiscovery = () => {
     if (tracks.length === 0) return;
     const candidates = tracks.filter((t) => t.id !== currentTrack.id);
-    const pick = candidates[Math.floor(Math.random() * candidates.length)] || tracks[0];
+    const pick =
+      candidates[Math.floor(Math.random() * candidates.length)] || tracks[0];
     if (pick) playTrack(pick);
   };
 
@@ -1615,10 +2039,12 @@ function SonaraWorkspace() {
       name: name.slice(0, 80),
       description: description.slice(0, 240),
       curator: profile.displayName,
-      artworkUrl: tracks.find((t) => trackIds.includes(t.id))?.artworkUrl || currentTrack.artworkUrl,
+      artworkUrl:
+        tracks.find((t) => trackIds.includes(t.id))?.artworkUrl ||
+        currentTrack.artworkUrl,
       accentHex: activeTheme.accentColor,
       trackIds: trackIds.slice(0, 1000),
-      source: 'custom',
+      source: "custom",
     };
     setPlaylists((prev) => [...prev, created]);
     setSelectedPlaylistId(created.id);
@@ -1631,12 +2057,18 @@ function SonaraWorkspace() {
     }
   };
 
-  const handleAddTrackToPlaylist = async (playlistId: string, trackId: string) => {
+  const handleAddTrackToPlaylist = async (
+    playlistId: string,
+    trackId: string,
+  ) => {
     let updatedTarget: Playlist | null = null;
     setPlaylists((prev) =>
       prev.map((pl) => {
         if (pl.id !== playlistId || pl.trackIds.includes(trackId)) return pl;
-        updatedTarget = { ...pl, trackIds: [...pl.trackIds, trackId].slice(0, 100) };
+        updatedTarget = {
+          ...pl,
+          trackIds: [...pl.trackIds, trackId].slice(0, 100),
+        };
         return updatedTarget;
       }),
     );
@@ -1649,12 +2081,18 @@ function SonaraWorkspace() {
     }
   };
 
-  const handleRemoveTrackFromPlaylist = async (playlistId: string, trackId: string) => {
+  const handleRemoveTrackFromPlaylist = async (
+    playlistId: string,
+    trackId: string,
+  ) => {
     let updatedTarget: Playlist | null = null;
     setPlaylists((prev) =>
       prev.map((pl) => {
         if (pl.id !== playlistId) return pl;
-        updatedTarget = { ...pl, trackIds: pl.trackIds.filter((id) => id !== trackId) };
+        updatedTarget = {
+          ...pl,
+          trackIds: pl.trackIds.filter((id) => id !== trackId),
+        };
         return updatedTarget;
       }),
     );
@@ -1669,7 +2107,7 @@ function SonaraWorkspace() {
 
   return (
     <div
-      data-state={isPlaying ? 'playing' : 'paused'}
+      data-state={isPlaying ? "playing" : "paused"}
       className="h-screen flex flex-col overflow-hidden bg-[var(--sonara-bg)] text-[var(--sonara-text)]"
     >
       <div className="flex flex-1 min-h-0 overflow-hidden">
@@ -1678,9 +2116,7 @@ function SonaraWorkspace() {
           onSelect={setActiveSection}
           position={preferences.sidebarPosition}
           spotifyStatus={spotifyStatus}
-          appleStatus={appleStatus}
-          spotifyPlaylists={playlists.filter((p) => p.source === 'spotify')}
-          applePlaylists={playlists.filter((p) => p.source === 'apple')}
+          spotifyPlaylists={playlists.filter((p) => p.source === "spotify")}
           selectedPlaylistId={selectedPlaylistId}
           onOpenPlaylist={(plId) => handleOpenPlaylist(plId)}
           onOpenConnect={() => setOnboardingOpen(true)}
@@ -1701,14 +2137,17 @@ function SonaraWorkspace() {
                 <Menu className="w-5 h-5" />
               </button>
               <span className="font-display text-sm font-medium text-[var(--sonara-text-muted)] truncate">
-                SONARA / <span className="text-[var(--sonara-text)]">{SECTION_LABELS[activeSection]}</span>
+                SONARA /{" "}
+                <span className="text-[var(--sonara-text)]">
+                  {SECTION_LABELS[activeSection]}
+                </span>
               </span>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setActiveSection('search')}
+                onClick={() => setActiveSection("search")}
                 aria-label="Go to Search"
                 className="px-3 py-1.5 rounded-lg text-xs font-medium border border-[var(--sonara-border)] bg-[var(--sonara-surface)] text-[var(--sonara-text-muted)] hover:text-[var(--sonara-text)] flex items-center gap-2 whitespace-nowrap"
               >
@@ -1732,11 +2171,11 @@ function SonaraWorkspace() {
           <main className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-8">
             <div
               key={activeSection}
-              className={`max-w-7xl mx-auto ${preferences.animationsEnabled ? 'sonara-animate-enter' : ''}`}
+              className={`max-w-7xl mx-auto ${preferences.animationsEnabled ? "sonara-animate-enter" : ""}`}
             >
-              {activeSection === 'home' && (
+              {activeSection === "home" && (
                 <HomeView
-                  greetingName={profile.displayName.split(' ')[0]}
+                  greetingName={profile.displayName.split(" ")[0]}
                   currentTrack={currentTrack}
                   isPlaying={isPlaying}
                   currentTimeSec={currentTimeSec}
@@ -1760,7 +2199,11 @@ function SonaraWorkspace() {
                   }}
                   onSaveGenrePlaylist={(mix) => {
                     registerTracks(mix.tracks);
-                    handleCreateCollection(mix.title, mix.description, mix.trackIds);
+                    handleCreateCollection(
+                      mix.title,
+                      mix.description,
+                      mix.trackIds,
+                    );
                   }}
                   onOpenGenrePlaylist={(mix) => {
                     registerTracks(mix.tracks);
@@ -1768,12 +2211,12 @@ function SonaraWorkspace() {
                       id: mix.id,
                       name: mix.title,
                       description: mix.description,
-                      curator: 'SONARA Rotation',
+                      curator: "SONARA Rotation",
                       artworkUrl: mix.artworkUrl,
                       accentHex: mix.accentHex,
                       trackIds: mix.trackIds,
                       totalTracks: mix.tracks.length,
-                      source: 'sonara',
+                      source: "sonara",
                     };
                     setPlaylists((prev) => {
                       const exists = prev.some((p) => p.id === mix.id);
@@ -1783,12 +2226,14 @@ function SonaraWorkspace() {
                     });
                     setPlaylistLoadError(null);
                     setSelectedPlaylistId(mix.id);
-                    setActiveSection('playlists');
+                    setActiveSection("playlists");
                   }}
                   onRegisterTracks={registerTracks}
                   onTogglePlay={handleTogglePlay}
                   onSeek={handleSeek}
-                  onChangeLayout={(layout) => handleUpdatePreferences({ playerLayout: layout })}
+                  onChangeLayout={(layout) =>
+                    handleUpdatePreferences({ playerLayout: layout })
+                  }
                   onAddToQueue={(trk) => {
                     registerTracks([trk]);
                     setQueue((prev) => [...prev, trk]);
@@ -1796,9 +2241,9 @@ function SonaraWorkspace() {
                   onToggleLike={toggleLike}
                   onOpenPlaylist={(plId) => {
                     setSelectedPlaylistId(plId);
-                    setActiveSection('playlists');
+                    setActiveSection("playlists");
                   }}
-                  onOpenLyrics={() => setActiveSection('lyrics')}
+                  onOpenLyrics={() => setActiveSection("lyrics")}
                   onExpandPlayer={() => setPlayerExpanded(true)}
                   onRandomDiscovery={handleRandomDiscovery}
                   onOpenContextMenu={(e, trk) => {
@@ -1809,7 +2254,7 @@ function SonaraWorkspace() {
                 />
               )}
 
-              {activeSection === 'search' && (
+              {activeSection === "search" && (
                 <SearchView
                   tracks={tracks}
                   albums={albums}
@@ -1819,7 +2264,6 @@ function SonaraWorkspace() {
                   artworkShape={preferences.artworkShape}
                   spotifyConfigured={spotifyStatus.configured}
                   spotifyConnected={spotifyStatus.connected}
-                  appleConnected={appleStatus.connected}
                   onOpenSpotifyConnect={() => setOnboardingOpen(true)}
                   onPlayTrack={playTrack}
                   onAddToQueue={(trk) => {
@@ -1836,20 +2280,23 @@ function SonaraWorkspace() {
                 />
               )}
 
-              {activeSection === 'discover' && (
+              {activeSection === "discover" && (
                 <DiscoverView
                   tracks={tracks}
+                  albums={albums}
+                  playlists={playlists}
                   artists={artists}
                   currentTrack={currentTrack}
                   artworkShape={preferences.artworkShape}
                   onPlayTrack={playTrack}
                   onOpenArtist={handleOpenArtist}
+                  onOpenPlaylist={handleOpenPlaylist}
                   onAddToQueue={(trk) => setQueue((prev) => [...prev, trk])}
                   onRandomDiscovery={handleRandomDiscovery}
                 />
               )}
 
-              {activeSection === 'library' && (
+              {activeSection === "library" && (
                 <LibraryView
                   tracks={tracks}
                   albums={albums}
@@ -1869,7 +2316,7 @@ function SonaraWorkspace() {
                 />
               )}
 
-              {activeSection === 'playlists' && (
+              {activeSection === "playlists" && (
                 <PlaylistsView
                   playlists={playlists}
                   tracks={tracks}
@@ -1877,7 +2324,6 @@ function SonaraWorkspace() {
                   selectedPlaylistId={selectedPlaylistId}
                   artworkShape={preferences.artworkShape}
                   spotifyStatus={spotifyStatus}
-                  appleStatus={appleStatus}
                   loadingPlaylistId={loadingPlaylistId}
                   playlistLoadError={playlistLoadError}
                   refreshingSpotify={refreshingSpotify}
@@ -1886,10 +2332,8 @@ function SonaraWorkspace() {
                     setSelectedPlaylistId(id);
                   }}
                   onLoadSpotifyPlaylistTracks={handleLoadSpotifyPlaylistTracks}
-                  onLoadApplePlaylistTracks={handleLoadApplePlaylistTracks}
                   onImportSpotifyPlaylist={handleImportSpotifyPlaylist}
                   onRefreshSpotify={refreshSpotifyState}
-                  onRefreshApple={refreshAppleMusicState}
                   onConnectSpotify={() => setOnboardingOpen(true)}
                   onPlayTrack={playTrack}
                   onAddToQueue={(trk) => {
@@ -1921,11 +2365,13 @@ function SonaraWorkspace() {
                 />
               )}
 
-              {activeSection === 'artist' && selectedArtist && (
+              {activeSection === "artist" && selectedArtist && (
                 <ArtistView
                   artist={
-                    artists.find((a) => a.id === selectedArtist.id) || selectedArtist
+                    artists.find((a) => a.id === selectedArtist.id) ||
+                    selectedArtist
                   }
+                  initialAlbum={selectedAlbum}
                   tracks={tracks}
                   albums={albums}
                   currentTrackId={currentTrack.id}
@@ -1970,7 +2416,7 @@ function SonaraWorkspace() {
                 />
               )}
 
-              {activeSection === 'lyrics' && (
+              {activeSection === "lyrics" && (
                 <LiveLyricsView
                   track={currentTrack}
                   lyrics={lyrics}
@@ -1989,7 +2435,7 @@ function SonaraWorkspace() {
                 />
               )}
 
-              {activeSection === 'visualizer' && (
+              {activeSection === "visualizer" && (
                 <VisualizerView
                   track={currentTrack}
                   isPlaying={isPlaying}
@@ -2003,7 +2449,7 @@ function SonaraWorkspace() {
                 />
               )}
 
-              {activeSection === 'audio' && (
+              {activeSection === "audio" && (
                 <AudioSettingsView
                   activeTrack={currentTrack}
                   eqProfiles={allEqProfiles}
@@ -2022,17 +2468,20 @@ function SonaraWorkspace() {
                     setEqTreble(prof.treble);
                   }}
                   onUpdateBand={(idx, val) => {
-                    setActiveEqId('custom-live');
-                    setEqBands((prev) => prev.map((b, i) => (i === idx ? val : b)));
+                    setActiveEqId("custom-live");
+                    setEqBands((prev) =>
+                      prev.map((b, i) => (i === idx ? val : b)),
+                    );
                   }}
                   onUpdateMacros={(patch) => {
-                    setActiveEqId('custom-live');
-                    if (typeof patch.bass === 'number') setEqBass(patch.bass);
-                    if (typeof patch.mids === 'number') setEqMids(patch.mids);
-                    if (typeof patch.treble === 'number') setEqTreble(patch.treble);
+                    setActiveEqId("custom-live");
+                    if (typeof patch.bass === "number") setEqBass(patch.bass);
+                    if (typeof patch.mids === "number") setEqMids(patch.mids);
+                    if (typeof patch.treble === "number")
+                      setEqTreble(patch.treble);
                   }}
                   onResetEq={() => {
-                    setActiveEqId('eq-flat');
+                    setActiveEqId("eq-flat");
                     setEqBands(Array(10).fill(0));
                     setEqBass(0);
                     setEqMids(0);
@@ -2043,7 +2492,7 @@ function SonaraWorkspace() {
                 />
               )}
 
-              {activeSection === 'themes' && (
+              {activeSection === "themes" && (
                 <ThemeEditorView
                   themes={allThemes}
                   activeTheme={activeTheme}
@@ -2059,7 +2508,7 @@ function SonaraWorkspace() {
                 />
               )}
 
-              {activeSection === 'profile' && (
+              {activeSection === "profile" && (
                 <ProfileView
                   profile={profile}
                   firebaseUser={firebaseUser}
@@ -2067,9 +2516,6 @@ function SonaraWorkspace() {
                   spotifyStatus={spotifyStatus}
                   spotifyConnecting={spotifyConnecting}
                   spotifyError={spotifyError}
-                  appleStatus={appleStatus}
-                  appleConnecting={appleConnecting}
-                  appleError={appleError}
                   likedTrackIds={likedTrackIds}
                   likedCount={likedTrackIds.size}
                   customThemeCount={customThemes.length}
@@ -2085,9 +2531,8 @@ function SonaraWorkspace() {
                   onSignOutGoogle={() => signOutFirebase().catch(() => {})}
                   onConnectSpotify={handleConnectSpotify}
                   onDisconnectSpotify={handleDisconnectSpotify}
-                  onConnectAppleMusic={handleConnectAppleMusic}
-                  onDisconnectAppleMusic={handleDisconnectAppleMusic}
                   onPlayTrack={playTrack}
+                  onResetSongDna={handleResetSongDna}
                 />
               )}
             </div>
@@ -2125,23 +2570,25 @@ function SonaraWorkspace() {
           setVolume(v);
           setMuted(v === 0);
           if (spotifyRemoteActive) {
-            controlSpotifyPlayback('volume', { volumePercent: v * 100 });
+            controlSpotifyPlayback("volume", { volumePercent: v * 100 });
           }
         }}
         onToggleMute={() => setMuted((m) => !m)}
         onToggleShuffle={() => setShuffle((s) => !s)}
         onCycleRepeat={() =>
-          setRepeat((r) => (r === 'off' ? 'all' : r === 'all' ? 'one' : 'off'))
+          setRepeat((r) => (r === "off" ? "all" : r === "all" ? "one" : "off"))
         }
         onToggleLike={() => toggleLike(currentTrack.id)}
-        onChangeLayout={(layout) => handleUpdatePreferences({ playerLayout: layout })}
+        onChangeLayout={(layout) =>
+          handleUpdatePreferences({ playerLayout: layout })
+        }
         onToggleExpand={() => setPlayerExpanded((e) => !e)}
         onToggleQueue={() => setQueueOpen((q) => !q)}
-        onOpenLyrics={() => setActiveSection('lyrics')}
+        onOpenLyrics={() => setActiveSection("lyrics")}
         onSelectDevice={(id) => {
           setActiveDeviceId(id);
           setSpotifyPlaybackNotice(null);
-          if (id !== 'sonara-web') {
+          if (id !== "sonara-web") {
             sonaraAudioEngine.stopAll();
             transferSpotifyPlayback(id, false).catch(() => {});
           } else {
@@ -2156,7 +2603,7 @@ function SonaraWorkspace() {
             return sdkEntry ? [sdkEntry, ...filtered] : filtered;
           });
           const preferred = devices.find((d) => d.is_active) || devices[0];
-          if (preferred && activeDeviceId === 'sonara-web') {
+          if (preferred && activeDeviceId === "sonara-web") {
             setActiveDeviceId(preferred.id);
             setSpotifyPlaybackNotice(null);
           }
@@ -2174,30 +2621,30 @@ function SonaraWorkspace() {
         sessionMinutes={sessionMinutes}
         tracksPlayedCount={tracksPlayedCount}
         onPlayTrack={playTrack}
-        onReorderQueue={(from, to) => setQueue((prev) => reorderQueue(prev, from, to))}
-        onRemoveFromQueue={(idx) => setQueue((prev) => prev.filter((_, i) => i !== idx))}
+        onReorderQueue={(from, to) =>
+          setQueue((prev) => reorderQueue(prev, from, to))
+        }
+        onRemoveFromQueue={(idx) =>
+          setQueue((prev) => prev.filter((_, i) => i !== idx))
+        }
         onAddToQueue={(trk) => setQueue((prev) => [...prev, trk])}
         onReshuffleQueue={handleReshuffleQueue}
         onClearQueue={() => setQueue([])}
         onSaveQueueAsPlaylist={(name) =>
-          handleCreateCollection(name, 'Saved from SONARA Playback Queue', [
+          handleCreateCollection(name, "Saved from SONARA Playback Queue", [
             currentTrack.id,
             ...queue.map((t) => t.id),
           ])
         }
       />
 
-      {/* Onboarding & Music Services Walkthrough (Spotify + Apple Music) */}
+      {/* Onboarding & Music Services Walkthrough */}
       <OnboardingModal
         open={onboardingOpen}
         spotifyStatus={spotifyStatus}
-        appleStatus={appleStatus}
         spotifyConnecting={spotifyConnecting}
-        appleConnecting={appleConnecting}
         spotifyError={spotifyError}
-        appleError={appleError}
         onConnectSpotify={handleConnectSpotify}
-        onConnectAppleMusic={handleConnectAppleMusic}
         onContinueDemo={() => setOnboardingOpen(false)}
       />
 
@@ -2205,7 +2652,9 @@ function SonaraWorkspace() {
       <ShortcutsModal
         open={shortcutsOpen}
         shortcuts={preferences.shortcuts}
-        onUpdateShortcuts={(next) => handleUpdatePreferences({ shortcuts: next })}
+        onUpdateShortcuts={(next) =>
+          handleUpdatePreferences({ shortcuts: next })
+        }
         onClose={() => setShortcutsOpen(false)}
       />
 
@@ -2216,15 +2665,17 @@ function SonaraWorkspace() {
           y={contextMenu.y}
           track={contextMenu.track}
           liked={likedTrackIds.has(contextMenu.track.id)}
-          customPlaylists={playlists.filter((p) => p.source === 'custom')}
+          customPlaylists={playlists.filter((p) => p.source === "custom")}
           onPlayNow={() => playTrack(contextMenu.track)}
           onPlayNext={() => setQueue((prev) => [contextMenu.track, ...prev])}
           onAddToQueue={() => setQueue((prev) => [...prev, contextMenu.track])}
-          onAddToPlaylist={(plId) => handleAddTrackToPlaylist(plId, contextMenu.track.id)}
+          onAddToPlaylist={(plId) =>
+            handleAddTrackToPlaylist(plId, contextMenu.track.id)
+          }
           onToggleLike={() => toggleLike(contextMenu.track.id)}
           onOpenLyrics={() => {
             playTrack(contextMenu.track);
-            setActiveSection('lyrics');
+            setActiveSection("lyrics");
           }}
           onClose={() => setContextMenu(null)}
         />

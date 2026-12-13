@@ -14,11 +14,10 @@ import {
 import type { Album, Artist, ArtworkShape, Track } from '../types/music';
 import { formatDuration } from '../utils/musicLogic';
 import { searchSpotifyCatalog } from '../lib/spotifyClient';
-import { searchAppleMusicCatalog } from '../lib/appleMusicClient';
 import { ArtworkImage } from './ArtworkImage';
-
 interface ArtistViewProps {
   artist: Artist;
+  initialAlbum?: Album | null;
   tracks: Track[];
   albums: Album[];
   currentTrackId: string;
@@ -37,6 +36,7 @@ interface ArtistViewProps {
 
 export function ArtistView({
   artist,
+  initialAlbum = null,
   tracks,
   albums,
   currentTrackId,
@@ -65,13 +65,18 @@ export function ArtistView({
 
   const artistLower = artist.name.trim().toLowerCase();
 
-  // Reset selected album if artist changes
+  // Open initialAlbum directly when navigated from a song/album card, or reset on artist change
   useEffect(() => {
-    setSelectedAlbum(null);
-    setAlbumTracks([]);
-  }, [artist.id]);
+    if (initialAlbum) {
+      void handleOpenAlbum(initialAlbum);
+    } else {
+      setSelectedAlbum(null);
+      setAlbumTracks([]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [artist.id, initialAlbum?.id]);
 
-  // Fetch cross-platform averaged popular tracks (Spotify + Apple Music + YouTube Music) & albums
+  // Fetch cross-platform averaged popular tracks & Spotify albums
   useEffect(() => {
     let cancelled = false;
     setFetchedTracks([]);
@@ -80,7 +85,7 @@ export function ArtistView({
 
     (async () => {
       try {
-        const [consensusRes, spAlbumsRes, amAlbumsRes] = await Promise.all([
+        const [consensusRes, spAlbumsRes] = await Promise.all([
           fetch(`/api/artist/popular-tracks?artist=${encodeURIComponent(artist.name)}`)
             .then((r) => (r.ok ? r.json() : { tracks: [] }))
             .catch(() => ({ tracks: [] })),
@@ -90,10 +95,6 @@ export function ArtistView({
                 types: 'album',
               }).catch(() => ({ tracks: [], albums: [], artists: [], playlists: [] }))
             : Promise.resolve({ tracks: [], albums: [], artists: [], playlists: [] }),
-          searchAppleMusicCatalog(artist.name, { limit: 12 }).catch(() => ({
-            tracks: [],
-            albums: [],
-          })),
         ]);
 
         if (cancelled) return;
@@ -106,10 +107,9 @@ export function ArtistView({
           setFetchedTracks(ranked);
         }
 
-        const collectedAlbums = [
-          ...spAlbumsRes.albums.filter((a) => a.artist.toLowerCase().includes(artistLower)),
-          ...amAlbumsRes.albums.filter((a) => a.artist.toLowerCase().includes(artistLower)),
-        ];
+        const collectedAlbums = spAlbumsRes.albums.filter((a) =>
+          a.artist.toLowerCase().includes(artistLower),
+        );
         if (collectedAlbums.length > 0) {
           setFetchedAlbums(collectedAlbums);
         }
@@ -185,20 +185,6 @@ export function ArtistView({
         }).catch(() => ({ tracks: [], albums: [], artists: [], playlists: [] }));
         collected.push(
           ...sp.tracks.filter(
-            (t) =>
-              t.artist.toLowerCase().includes(artistLower) &&
-              (t.album.toLowerCase().includes(albLower) ||
-                albLower.includes(t.album.toLowerCase())),
-          ),
-        );
-      }
-
-      if (collected.length <= existing.length) {
-        const am = await searchAppleMusicCatalog(`${artist.name} ${alb.title}`, {
-          limit: 20,
-        }).catch(() => ({ tracks: [], albums: [] }));
-        collected.push(
-          ...am.tracks.filter(
             (t) =>
               t.artist.toLowerCase().includes(artistLower) &&
               (t.album.toLowerCase().includes(albLower) ||
@@ -569,7 +555,7 @@ export function ArtistView({
                   key={`${trk.id}-${idx}`}
                   onContextMenu={(e) => onOpenContextMenu?.(e, trk)}
                   className="flex items-center gap-4 px-5 py-3 hover:bg-[var(--sonara-surface-elevated)] transition-colors group"
-                >:
+                >
                   {active ? (
                     <span
                       aria-label="Currently playing"

@@ -88,7 +88,6 @@ export interface SynthProfile {
 export interface Track {
   id: string;
   spotifyUri?: string;
-  appleMusicId?: string;
   title: string;
   artist: string;
   artistId: string;
@@ -107,7 +106,7 @@ export interface Track {
   isNewRelease?: boolean;
   isTrending?: boolean;
   previewUrl?: string | null;
-  source: 'sonara' | 'spotify' | 'apple';
+  source: 'sonara' | 'spotify';
   syncedLrc?: string | null;
   plainLyrics?: string | null;
   synth?: SynthProfile;
@@ -123,7 +122,7 @@ export interface Album {
   artworkUrl: string;
   accentHex: string;
   trackIds: string[];
-  source: 'sonara' | 'spotify' | 'apple';
+  source: 'sonara' | 'spotify';
 }
 
 export interface Artist {
@@ -134,7 +133,7 @@ export interface Artist {
   artworkUrl: string;
   bio: string;
   followed?: boolean;
-  source: 'sonara' | 'spotify' | 'apple';
+  source: 'sonara' | 'spotify';
 }
 
 export interface Playlist {
@@ -146,7 +145,7 @@ export interface Playlist {
   accentHex: string;
   trackIds: string[];
   totalTracks?: number;
-  source: 'sonara' | 'spotify' | 'apple' | 'custom';
+  source: 'sonara' | 'spotify' | 'custom';
 }
 
 export interface ThemeConfig {
@@ -250,14 +249,7 @@ export interface SpotifyAuthStatus {
   profile: SpotifyAccountProfile | null;
 }
 
-export interface AppleMusicAuthStatus {
-  connected: boolean;
-  configured: boolean;
-  catalogAvailable: boolean;
-  storefront: string;
-}
-
-export type PlaybackSourceKind = 'spotify-full' | 'apple-full' | 'preview' | 'synth';
+export type PlaybackSourceKind = 'spotify-full' | 'preview' | 'synth';
 
 export interface SpotifyDevice {
   id: string;

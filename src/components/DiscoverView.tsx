@@ -1,77 +1,98 @@
 import { useMemo, useState } from 'react';
-import { Flame, Loader2, Play, Plus, Shuffle, Sparkles } from 'lucide-react';
-import type { Artist, ArtworkShape, Track } from '../types/music';
+import { Disc3, Flame, ListMusic, Play, Plus, Shuffle, Sparkles } from 'lucide-react';
+import type { Album, Artist, ArtworkShape, Playlist, Track } from '../types/music';
 import { filterAndSortTracks, formatDuration } from '../utils/musicLogic';
-import { searchSpotifyCatalog } from '../lib/spotifyClient';
-import { searchAppleMusicCatalog } from '../lib/appleMusicClient';
 import { ArtworkImage } from './ArtworkImage';
-
 interface DiscoverViewProps {
   tracks: Track[];
+  albums?: Album[];
+  playlists?: Playlist[];
   artists: Artist[];
   currentTrack: Track;
   artworkShape: ArtworkShape;
   onPlayTrack: (track: Track) => void;
-  onOpenArtist: (artist: Artist) => void;
+  onOpenArtist: (artist: Artist, album?: Album) => void;
+  onOpenPlaylist?: (playlistId: string, externalPlaylist?: Playlist) => void;
   onAddToQueue: (track: Track) => void;
   onRandomDiscovery: () => void;
 }
+
 const MOODS = ['All', 'Late Night', 'Focus', 'Euphoric', 'Melancholic', 'Energetic', 'Ambient'];
 const DECADES = ['All', '2020s', '2010s', '2000s', '1990s'];
 
 export function DiscoverView({
   tracks,
+  albums = [],
+  playlists = [],
   artists,
   currentTrack,
   artworkShape,
   onPlayTrack,
   onOpenArtist,
+  onOpenPlaylist,
   onAddToQueue,
   onRandomDiscovery,
 }: DiscoverViewProps) {
   const [mood, setMood] = useState('All');
   const [decade, setDecade] = useState('All');
   const [genre, setGenre] = useState('All');
-  const [loadingArtistId, setLoadingArtistId] = useState<string | null>(null);
 
-  const handlePlayArtist = async (art: Artist) => {
-    const artistLower = art.name.toLowerCase();
-    const localMatch = tracks.find(
-      (t) =>
-        t.artistId === art.id ||
-        t.artist.toLowerCase() === artistLower ||
-        t.artist.toLowerCase().includes(artistLower),
+  const handleOpenTrackCollection = (trk: Track) => {
+    const primaryArtistName = trk.artist.split(',')[0].trim();
+    const matchedArtist = artists.find(
+      (a) =>
+        a.id === trk.artistId ||
+        a.name.toLowerCase() === primaryArtistName.toLowerCase(),
     );
-    if (localMatch) {
-      onPlayTrack(localMatch);
-      return;
-    }
+    const targetArtist: Artist = matchedArtist || {
+      id: trk.artistId || `art-${primaryArtistName.toLowerCase().replace(/\s+/g, '-')}`,
+      name: primaryArtistName,
+      genre: trk.genre,
+      monthlyListeners: '',
+      artworkUrl: trk.artworkUrl,
+      bio: '',
+      source: trk.source,
+    };
 
-    if (loadingArtistId === art.id) return;
-    setLoadingArtistId(art.id);
-    try {
-      const spRes = await searchSpotifyCatalog(`artist:"${art.name}"`, {
-        limit: 5,
-        types: 'track',
-      });
-      const exactSp =
-        spRes.tracks.find((t) => t.artist.toLowerCase().includes(artistLower)) ||
-        spRes.tracks[0];
-      if (exactSp) {
-        onPlayTrack(exactSp);
-        return;
-      }
+    const albumTitle = (trk.album || '').trim();
+    const targetAlbum: Album | undefined =
+      albumTitle && albumTitle !== 'Curated Playlists'
+        ? {
+            id: trk.albumId || `alb-${albumTitle.toLowerCase().replace(/\s+/g, '-')}-${trk.id}`,
+            title: albumTitle,
+            artist: primaryArtistName,
+            artistId: targetArtist.id,
+            year: trk.year,
+            genre: trk.genre,
+            artworkUrl: trk.artworkUrl,
+            accentHex: trk.accentHex,
+            trackIds: [trk.id],
+            source: trk.source,
+          }
+        : undefined;
 
-      const amRes = await searchAppleMusicCatalog(art.name, { limit: 5 });
-      const exactAm =
-        amRes.tracks.find((t) => t.artist.toLowerCase().includes(artistLower)) ||
-        amRes.tracks[0];
-      if (exactAm) {
-        onPlayTrack(exactAm);
-      }
-    } finally {
-      setLoadingArtistId((curr) => (curr === art.id ? null : curr));
-    }
+    onOpenArtist(targetArtist, targetAlbum);
+  };
+
+  const handleOpenAlbumCollection = (alb: Album) => {
+    const primaryArtistName = alb.artist.split(',')[0].trim();
+    const matchedArtist = artists.find(
+      (a) =>
+        a.id === alb.artistId ||
+        a.name.toLowerCase() === primaryArtistName.toLowerCase(),
+    );
+    onOpenArtist(
+      matchedArtist || {
+        id: alb.artistId || `art-${primaryArtistName.toLowerCase().replace(/\s+/g, '-')}`,
+        name: primaryArtistName,
+        genre: alb.genre,
+        monthlyListeners: '',
+        artworkUrl: alb.artworkUrl,
+        bio: '',
+        source: alb.source,
+      },
+      alb,
+    );
   };
 
   const genres = ['All', ...Array.from(new Set(tracks.map((t) => t.genre)))];
@@ -101,6 +122,33 @@ export function DiscoverView({
     return [...tracks].sort((a, b) => b.bpm - a.bpm).slice(0, 4);
   }, [tracks]);
 
+  // Derive albums from explicit albums prop or unique track albums
+  const discoverAlbums = useMemo(() => {
+    if (albums.length > 0) return albums.slice(0, 8);
+    const seen = new Set<string>();
+    const derived: Album[] = [];
+    for (const t of tracks) {
+      if (!t.album || t.album === 'Curated Playlists' || t.album === 'Single') continue;
+      const key = `${t.album.toLowerCase()}::${t.artist.split(',')[0].trim().toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      derived.push({
+        id: t.albumId || `alb-${derived.length}-${t.id}`,
+        title: t.album,
+        artist: t.artist.split(',')[0].trim(),
+        artistId: t.artistId,
+        year: t.year,
+        genre: t.genre,
+        artworkUrl: t.artworkUrl,
+        accentHex: t.accentHex,
+        trackIds: [t.id],
+        source: t.source,
+      });
+      if (derived.length >= 8) break;
+    }
+    return derived;
+  }, [albums, tracks]);
+
   return (
     <section aria-label="Music Discovery" className="space-y-9">
       {/* Header + Random Discovery CTA */}
@@ -108,7 +156,7 @@ export function DiscoverView({
         <div>
           <h1 className="font-display text-3xl font-semibold tracking-tight">Discover</h1>
           <p className="text-sm text-[var(--sonara-text-muted)] mt-1">
-            Discover Weekly, similar artists, trending cuts, moods, decades, and hidden gems.
+            Discover Weekly, featured playlists, albums, similar artists, moods, and hidden gems.
           </p>
         </div>
 
@@ -217,6 +265,94 @@ export function DiscoverView({
           </div>
         </div>
       </div>
+
+      {/* Featured Playlists */}
+      {playlists.length > 0 && onOpenPlaylist && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-xl font-semibold flex items-center gap-2">
+              <ListMusic className="w-4 h-4 text-[var(--sonara-accent)]" />
+              <span>Featured Playlists</span>
+            </h2>
+            <span className="text-xs text-[var(--sonara-text-muted)]">
+              Click any playlist to open
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {playlists.slice(0, 8).map((pl) => {
+              const count = pl.totalTracks ?? pl.trackIds.length;
+              return (
+                <button
+                  key={pl.id}
+                  type="button"
+                  onClick={() => onOpenPlaylist(pl.id, pl)}
+                  className="group p-4 sonara-radius border border-[var(--sonara-border)] bg-[var(--sonara-surface)] hover:bg-[var(--sonara-surface-elevated)] transition-colors flex items-center gap-3.5 text-left cursor-pointer"
+                >
+                  <ArtworkImage
+                    src={pl.artworkUrl}
+                    alt={pl.name}
+                    accentHex={pl.accentHex}
+                    shape={artworkShape}
+                    className="w-14 h-14 shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-display text-sm font-semibold truncate group-hover:underline">
+                      {pl.name}
+                    </div>
+                    <div className="text-xs text-[var(--sonara-text-muted)] truncate">
+                      {pl.curator}
+                    </div>
+                    <div className="font-mono-tabular text-[11px] text-[var(--sonara-text-muted)] mt-0.5">
+                      {count} tracks
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Featured Albums */}
+      {discoverAlbums.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-xl font-semibold flex items-center gap-2">
+              <Disc3 className="w-4 h-4 text-[var(--sonara-accent)]" />
+              <span>Featured Albums</span>
+            </h2>
+            <span className="text-xs text-[var(--sonara-text-muted)]">
+              Click any album to explore discography
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+            {discoverAlbums.map((alb) => (
+              <button
+                key={alb.id}
+                type="button"
+                onClick={() => handleOpenAlbumCollection(alb)}
+                className="group p-3.5 sonara-radius border border-[var(--sonara-border)] bg-[var(--sonara-surface)] hover:bg-[var(--sonara-surface-elevated)] transition-colors text-left space-y-2.5 cursor-pointer"
+              >
+                <ArtworkImage
+                  src={alb.artworkUrl}
+                  alt={alb.title}
+                  accentHex={alb.accentHex}
+                  shape={artworkShape}
+                  className="w-full aspect-square transition-transform duration-300 group-hover:scale-[1.03]"
+                />
+                <div>
+                  <div className="font-display text-sm font-semibold truncate group-hover:underline">
+                    {alb.title}
+                  </div>
+                  <div className="text-xs text-[var(--sonara-text-muted)] truncate">
+                    {alb.artist} · {alb.year}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Similar Artists Strip */}
       <div className="space-y-3">
@@ -342,7 +478,16 @@ export function DiscoverView({
             {filtered.map((trk) => (
               <div
                 key={trk.id}
-                className="group p-4 sonara-radius border border-[var(--sonara-border)] bg-[var(--sonara-surface)] hover:bg-[var(--sonara-surface-elevated)] transition-colors flex flex-col justify-between gap-3.5"
+                onClick={() => handleOpenTrackCollection(trk)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleOpenTrackCollection(trk);
+                  }
+                }}
+                className="group p-4 sonara-radius border border-[var(--sonara-border)] bg-[var(--sonara-surface)] hover:bg-[var(--sonara-surface-elevated)] transition-colors flex flex-col justify-between gap-3.5 cursor-pointer"
               >
                 <div className="space-y-3">
                   <div className="relative aspect-square overflow-hidden">
@@ -355,9 +500,11 @@ export function DiscoverView({
                     />
                   </div>
                   <div>
-                    <div className="font-display text-base font-semibold truncate">{trk.title}</div>
+                    <div className="font-display text-base font-semibold truncate group-hover:underline">
+                      {trk.title}
+                    </div>
                     <div className="text-xs text-[var(--sonara-text-muted)] truncate">
-                      {trk.artist} · {trk.year}
+                      {trk.artist} · {trk.album} · {trk.year}
                     </div>
                     <div className="text-[11px] text-[var(--sonara-text-muted)] mt-1">
                       {trk.mood} · {trk.genre} · {formatDuration(trk.durationSec)}
@@ -365,7 +512,10 @@ export function DiscoverView({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 pt-2 border-t border-[var(--sonara-border)]">
+                <div
+                  className="flex items-center gap-2 pt-2 border-t border-[var(--sonara-border)]"
+                  onClick={(e) => e.stopPropagation()}
+                >
                   <button
                     type="button"
                     onClick={() => onPlayTrack(trk)}

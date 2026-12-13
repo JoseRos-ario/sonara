@@ -1,4 +1,4 @@
-import type { LyricLine, LyricWord, ThemeConfig, Track } from '../types/music';
+import type { LyricLine, LyricWord, Playlist, ThemeConfig, Track } from '../types/music';
 
 export const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000] as const;
 
@@ -14,16 +14,40 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+function estimateSyllables(word: string): number {
+  const clean = word.toLowerCase().replace(/[^a-z']/g, '');
+  if (!clean) return 1;
+  const vowelGroups = clean.match(/[aeiouy]+/g);
+  let count = vowelGroups ? vowelGroups.length : 1;
+  if (clean.length > 3 && clean.endsWith('e') && !clean.endsWith('le')) {
+    count = Math.max(1, count - 1);
+  }
+  return clamp(count, 1, 5);
+}
+
+function getPunctuationHoldWeight(word: string): number {
+  if (/[.!?…]$/.test(word)) return 0.45;
+  if (/[,;:—–-]$/.test(word)) return 0.25;
+  return 0;
+}
+
 function buildWordsForLine(text: string, startSec: number, endSec: number): LyricWord[] {
   const tokens = text.trim().split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return [];
-  const totalDuration = Math.max(0.4, endSec - startSec);
-  const totalChars = tokens.reduce((sum, w) => sum + Math.max(1, w.length), 0);
+  const totalDuration = Math.max(0.35, endSec - startSec);
+
+  const weights = tokens.map((word) => {
+    const syllables = estimateSyllables(word);
+    const charFactor = Math.sqrt(Math.max(1, word.replace(/[^\w]/g, '').length));
+    const pauseBonus = getPunctuationHoldWeight(word);
+    return Math.max(0.65, syllables * 0.8 + charFactor * 0.28 + pauseBonus);
+  });
+
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0) || 1;
   let cursor = startSec;
 
   return tokens.map((word, index) => {
-    const weight = Math.max(1, word.length) / totalChars;
-    const slice = totalDuration * weight;
+    const slice = totalDuration * (weights[index] / totalWeight);
     const wordStart = cursor;
     const wordEnd = index === tokens.length - 1 ? startSec + totalDuration : cursor + slice;
     cursor = wordEnd;
@@ -93,11 +117,13 @@ export function parseLrc(lrcText: string, trackDurationSec = 240): LyricLine[] {
         ? rawRows[idx + 1].timeSec
         : Math.max(row.timeSec + 4, trackDurationSec);
 
-    const wordCount = row.text.split(/\s+/).filter(Boolean).length;
-    // Estimate natural vocal delivery window so word-by-word sweep doesn't lag across long pauses
-    const naturalDuration = clamp(wordCount * 0.44 + 0.55, 1.4, 7.5);
-    const availableGap = Math.max(0.6, nextTime - row.timeSec);
-    const lineEndSec = row.timeSec + Math.min(availableGap, Math.max(naturalDuration, Math.min(availableGap, 5.5)));
+const tokens = row.text.split(/\s+/).filter(Boolean);
+    const totalSyllables = tokens.reduce((sum, w) => sum + estimateSyllables(w), 0);
+    // Pace by syllables/words and cap before long instrumental gaps so highlights don't linger
+    const naturalDuration = clamp(totalSyllables * 0.28 + tokens.length * 0.12 + 0.35, 1.1, 6.2);
+    const availableGap = Math.max(0.5, nextTime - row.timeSec);
+    const lineEndSec =
+      row.timeSec + Math.min(availableGap, Math.max(naturalDuration, Math.min(availableGap, 4.8)));
 
     lines.push({
       id: `lrc-${lines.length}-${Math.round(row.timeSec * 100)}`,
@@ -142,6 +168,18 @@ export function computeWordProgress(word: LyricWord, effectiveTimeSec: number): 
   if (effectiveTimeSec >= word.endSec) return 1;
   const span = Math.max(0.05, word.endSec - word.startSec);
   return clamp((effectiveTimeSec - word.startSec) / span, 0, 1);
+}
+
+/**
+ * Unifies playback time, user sync offset, and a subtle perceptual lead-in
+ * so Live Lyrics, Karaoke, and Big-Screen stages stay aligned.
+ */
+export function getEffectiveLyricTime(
+  currentTimeSec: number,
+  syncOffsetSec = 0,
+  visualLeadInSec = 0.04,
+): number {
+  return Math.max(0, currentTimeSec + syncOffsetSec + visualLeadInSec);
 }
 
 export function reorderQueue<T>(items: T[], fromIndex: number, toIndex: number): T[] {
@@ -741,21 +779,72 @@ function getGenreStyleMeta(genre: string, fallbackAccent = '#FF4D00') {
   };
 }
 
-function normalizeGenreLabel(rawGenre?: string): string {
-  const trimmed = (rawGenre || '').trim();
-  if (!trimmed || trimmed.toLowerCase() === 'spotify library') return 'Spotify Mix';
-  return trimmed;
+const IGNORED_GENRE_LABELS = new Set([
+  'spotify mix',
+  'spotify library',
+  'spotify',
+  'imported',
+  'unknown',
+  '',
+]);
+
+const PLAYLIST_GENRE_RULES: Array<[RegExp, string]> = [
+  [/latin|reggaeton|corridos|bachata|salsa|spanish|sabo|urbano|perreo|cumbia|banda|m[uú]sica/i, 'Latin'],
+  [/hip[\s-]?hop|rap|trap|drill|bars|2k\d{2}/i, 'Hip-Hop'],
+  [/r&b|rnb|soul|neo[\s-]?soul|velvet|slow\s*jams/i, 'R&B'],
+  [/electronic|edm|house|techno|synth|club|dance|idm|bass/i, 'Electronic'],
+  [/ambient|chill|lofi|lo-fi|study|sleep|calm|drive|late\s*night|night/i, 'Ambient'],
+  [/jazz|blues|bossa|lounge/i, 'Ambient Jazz'],
+  [/rock|alt|alternative|punk|metal|grunge|guitar/i, 'Rock'],
+  [/indie|dream[\s-]?pop|bedroom|shoegaze/i, 'Indie'],
+  [/classical|piano|orchestra|soundtrack|score|cinematic/i, 'Soundtrack'],
+  [/country|folk|acoustic|americana/i, 'Country'],
+  [/pop|hits|top\s*50|viral|daily|mix/i, 'Pop'],
+];
+
+const ARTIST_GENRE_HINTS: Array<[RegExp, string]> = [
+  [/bad bunny|feid|karol g|rauw|peso pluma|fuerza regida|junior h|natanael|ozuna|j balvin|daddy yankee|maluma|shakira|rosal[ií]a|myke towers|anuel|quevedo|bizarrap|romeo santos|aventura|grupo frontera|eslabon armado/i, 'Latin'],
+  [/drake|kendrick|travis scott|playboi carti|future|metro boomin|21 savage|j\. cole|kanye|lil baby|gunna|central cee|lil uzi|tyler, the creator|a\$ap|young thug|don toliver|yeat|baby keem|victor ray/i, 'Hip-Hop'],
+  [/frank ocean|sza|the weeknd|brent faiyaz|daniel caesar|summer walker|bryson tiller|partynextdoor|kehlani|giveon|steve lacy|kali uchis|h\.e\.r\.|jhen[eé] aiko|miguel|d'angelo/i, 'R&B'],
+  [/daft punk|fred again|kaytranada|disclosure|flume|odesza|aphex twin|jamie xx|four tet|skrillex|calvin harris|rufus du sol|justice/i, 'Electronic'],
+  [/tame impala|radiohead|arctic monkeys|mac demarco|clairo|men i trust|beach house|cigarette|the neighbourhood|rex orange|wallows|conan gray/i, 'Indie'],
+  [/taylor swift|billie eilish|olivia rodrigo|sabrina carpenter|ariana grande|dua lipa|harry styles|charli xcx|sam smith|alex warren|lukas graham|ed sheeran/i, 'Pop'],
+];
+
+export function resolveTrackGenre(track: Track, playlists: Playlist[] = []): string {
+  const trimmed = (track.genre || '').trim();
+  if (trimmed && !IGNORED_GENRE_LABELS.has(trimmed.toLowerCase())) {
+    return trimmed;
+  }
+
+  // 1. Match artist/title against known musical genre patterns
+  const artistAndTitle = `${track.artist} ${track.title}`;
+  for (const [pattern, mappedGenre] of ARTIST_GENRE_HINTS) {
+    if (pattern.test(artistAndTitle)) return mappedGenre;
+  }
+
+  // 2. Match containing playlist names against genre keywords ONLY (never return raw playlist titles)
+  for (const pl of playlists) {
+    if (pl.source !== 'spotify' && pl.source !== 'custom') continue;
+    if (!pl.trackIds.includes(track.id)) continue;
+    for (const [pattern, mappedGenre] of PLAYLIST_GENRE_RULES) {
+      if (pattern.test(pl.name)) return mappedGenre;
+    }
+  }
+
+  return '';
 }
 
 /**
  * Tracks genre affinity dynamically from listening history (recency + listen duration),
- * liked tracks, and user profile favorites, returning normalized percentage shares.
+ * liked tracks, and Spotify playlist genres, returning normalized percentage shares.
  */
 export function computeGenreAffinities(
   tracks: Track[],
   history: { trackId: string; playedAt: string; durationListenedSec: number }[],
   likedTrackIds: Set<string>,
   favoriteGenres: string[] = [],
+  playlists: Playlist[] = [],
 ): GenreAffinity[] {
   const trackMap = new Map<string, Track>();
   for (const t of tracks) trackMap.set(t.id, t);
@@ -783,7 +872,8 @@ export function computeGenreAffinities(
   history.forEach((entry, idx) => {
     const trk = trackMap.get(entry.trackId);
     if (!trk) return;
-    const genre = normalizeGenreLabel(trk.genre);
+    const genre = resolveTrackGenre(trk, playlists);
+    if (!genre) return;
     const bucket = ensureBucket(genre, trk.accentHex);
     const recencyWeight = 4.6 * Math.pow(0.88, idx);
     const durationBonus = clamp((entry.durationListenedSec || 0) / 50, 0, 2.5);
@@ -795,24 +885,38 @@ export function computeGenreAffinities(
   for (const id of likedTrackIds) {
     const trk = trackMap.get(id);
     if (!trk) continue;
-    const genre = normalizeGenreLabel(trk.genre);
+    const genre = resolveTrackGenre(trk, playlists);
+    if (!genre) continue;
     const bucket = ensureBucket(genre, trk.accentHex);
     bucket.score += 2.6;
     bucket.likedCount += 1;
   }
 
-  // 3. Profile favorite genres (subtle baseline so cold sessions start tailored)
+  // 3. Spotify playlist composition baseline (weights genres present in user's Spotify playlists)
+  for (const pl of playlists) {
+    if (pl.source !== 'spotify') continue;
+    for (const tid of pl.trackIds.slice(0, 40)) {
+      const trk = trackMap.get(tid);
+      if (!trk) continue;
+      const genre = resolveTrackGenre(trk, playlists);
+      if (!genre) continue;
+      const bucket = ensureBucket(genre, trk.accentHex);
+      bucket.score += 0.35;
+    }
+  }
+
+  // 4. Profile favorite genres
   for (const fav of favoriteGenres) {
-    const genre = normalizeGenreLabel(fav);
-    if (!genre) continue;
+    const genre = (fav || '').trim();
+    if (!genre || IGNORED_GENRE_LABELS.has(genre.toLowerCase())) continue;
     const bucket = ensureBucket(genre);
     bucket.score += 1.1;
   }
 
-  // Fallback to catalog genres if user has zero history/likes/favorites
+  // Fallback to catalog genres if no resolved genres exist yet
   if (buckets.size === 0) {
     for (const t of tracks) {
-      const genre = normalizeGenreLabel(t.genre);
+      const genre = resolveTrackGenre(t, playlists) || 'Pop';
       const bucket = ensureBucket(genre, t.accentHex);
       bucket.score += 1;
     }
@@ -859,6 +963,7 @@ export function buildSpecializedGenrePlaylists(
   affinities: GenreAffinity[],
   likedTrackIds: Set<string>,
   limit = 4,
+  playlists: Playlist[] = [],
 ): SpecializedGenrePlaylist[] {
   if (tracks.length === 0) return [];
 
@@ -866,8 +971,8 @@ export function buildSpecializedGenrePlaylists(
   const seen = new Set<string>();
 
   for (const aff of affinities) {
-    if (seen.has(aff.genre)) continue;
-    const directCount = tracks.filter((t) => normalizeGenreLabel(t.genre) === aff.genre).length;
+    if (seen.has(aff.genre) || IGNORED_GENRE_LABELS.has(aff.genre.toLowerCase())) continue;
+    const directCount = tracks.filter((t) => resolveTrackGenre(t, playlists) === aff.genre).length;
     if (directCount > 0) {
       orderedGenres.push(aff);
       seen.add(aff.genre);
@@ -875,11 +980,10 @@ export function buildSpecializedGenrePlaylists(
     if (orderedGenres.length >= limit) break;
   }
 
-  // Top up with any remaining catalog genres if needed
   for (const t of tracks) {
     if (orderedGenres.length >= limit) break;
-    const g = normalizeGenreLabel(t.genre);
-    if (seen.has(g)) continue;
+    const g = resolveTrackGenre(t, playlists);
+    if (!g || seen.has(g)) continue;
     seen.add(g);
     const meta = getGenreStyleMeta(g, t.accentHex);
     orderedGenres.push({
@@ -895,14 +999,13 @@ export function buildSpecializedGenrePlaylists(
 
   return orderedGenres.map((aff) => {
     const directTracks = tracks
-      .filter((t) => normalizeGenreLabel(t.genre) === aff.genre)
+      .filter((t) => resolveTrackGenre(t, playlists) === aff.genre)
       .sort((a, b) => {
         const aScore = (likedTrackIds.has(a.id) ? 3 : 0) + (a.isTrending ? 2 : 0) + (a.isNewRelease ? 1 : 0);
         const bScore = (likedTrackIds.has(b.id) ? 3 : 0) + (b.isTrending ? 2 : 0) + (b.isNewRelease ? 1 : 0);
         return bScore - aScore || b.year - a.year;
       });
 
-    // Enrich smaller genres with up to 4 total tracks using mood/BPM-adjacent tracks so every mix feels full
     const selected: Track[] = [...directTracks];
     if (selected.length < 4 && directTracks.length > 0) {
       const anchor = directTracks[0];
@@ -943,8 +1046,7 @@ export function buildSpecializedGenrePlaylists(
 }
 
 /**
- * Ranks Songs of the Week (freshness, trending velocity, recent plays, top-genre boost)
- * vs Songs of the Month (deep rotation, likes, hidden gems, enduring studio standouts).
+ * Ranks Songs of the Week vs Songs of the Month fallback when live chart data is loading.
  */
 export function selectSongsOfThePeriod(
   tracks: Track[],
@@ -953,6 +1055,7 @@ export function selectSongsOfThePeriod(
   affinities: GenreAffinity[],
   period: 'week' | 'month',
   limit = 5,
+  playlists: Playlist[] = [],
 ): RankedChartEntry[] {
   if (tracks.length === 0) return [];
 
@@ -972,11 +1075,12 @@ export function selectSongsOfThePeriod(
   });
 
   const scored = tracks.map((track) => {
+    const resolvedGenre = resolveTrackGenre(track, playlists) || 'Pop';
     const plays = playCounts.get(track.id) || 0;
     const recentBoost = recentBonusMap.get(track.id) || 0;
     const listenedSec = listenSecMap.get(track.id) || 0;
     const liked = likedTrackIds.has(track.id);
-    const gRank = genreRank.get(normalizeGenreLabel(track.genre)) ?? 6;
+    const gRank = genreRank.get(resolvedGenre) ?? 6;
     const topGenreBoost = Math.max(0, 4 - gRank) * 1.6;
 
     let score = 0;
@@ -1018,8 +1122,8 @@ export function selectSongsOfThePeriod(
       plays > 0
         ? `${plays} ${plays === 1 ? 'play' : 'plays'}${liked ? ' · Liked' : ''}`
         : liked
-          ? `Liked · ${normalizeGenreLabel(track.genre)}`
-          : `${normalizeGenreLabel(track.genre)} · ${track.year}`;
+          ? `Liked · ${resolvedGenre}`
+          : `${resolvedGenre} · ${track.year}`;
 
     return { track, score, badge, metricLabel };
   });
@@ -1036,55 +1140,46 @@ export function selectSongsOfThePeriod(
 }
 
 /**
- * Ranks the top songs inside a specific genre using personal plays, likes, and chart momentum.
+ * Ranks the top songs inside a specific genre using likes, chart momentum, and catalog order
+ * so clicking a song to play does not reshuffle the list underneath your cursor.
  */
 export function buildTopSongsByGenre(
   tracks: Track[],
   genre: string,
-  history: { trackId: string; playedAt: string; durationListenedSec: number }[],
+  _history: { trackId: string; playedAt: string; durationListenedSec: number }[],
   likedTrackIds: Set<string>,
   limit = 6,
+  playlists: Playlist[] = [],
 ): RankedChartEntry[] {
-  const target = normalizeGenreLabel(genre).toLowerCase();
-  const matching = tracks.filter((t) => normalizeGenreLabel(t.genre).toLowerCase() === target);
+  const target = genre.trim().toLowerCase();
+  const matching = tracks.filter(
+    (t) => resolveTrackGenre(t, playlists).toLowerCase() === target,
+  );
   if (matching.length === 0) return [];
 
-  const playCounts = new Map<string, number>();
-  for (const h of history) {
-    playCounts.set(h.trackId, (playCounts.get(h.trackId) || 0) + 1);
-  }
-
-  const scored = matching.map((track) => {
-    const plays = playCounts.get(track.id) || 0;
+  const scored = matching.map((track, catalogIdx) => {
     const liked = likedTrackIds.has(track.id);
     const score =
-      plays * 5 +
       (liked ? 4.2 : 0) +
       (track.isTrending ? 3.2 : 0) +
       (track.isNewRelease ? 2.1 : 0) +
       (track.isHiddenGem ? 1.4 : 0) +
       (track.year >= 2025 ? 0.8 : 0);
 
-    const badge =
-      plays >= 2
-        ? 'Top Replay'
-        : liked
-          ? 'Saved'
-          : track.isTrending
-            ? 'Trending'
-            : track.isNewRelease
-              ? 'New'
-              : 'Essential';
+    const badge = liked
+      ? 'Saved'
+      : track.isTrending
+        ? 'Trending'
+        : track.isNewRelease
+          ? 'New'
+          : 'Essential';
 
-    const metricLabel =
-      plays > 0
-        ? `${plays} ${plays === 1 ? 'play' : 'plays'} · ${track.bpm} BPM`
-        : `${track.mood} · ${track.bpm} BPM`;
+    const metricLabel = `${track.mood} · ${track.bpm} BPM`;
 
-    return { track, score, badge, metricLabel };
+    return { track, score, badge, metricLabel, catalogIdx };
   });
 
-  scored.sort((a, b) => b.score - a.score || a.track.title.localeCompare(b.track.title));
+  scored.sort((a, b) => b.score - a.score || a.catalogIdx - b.catalogIdx);
 
   return scored.slice(0, limit).map((item, idx) => ({
     rank: idx + 1,
@@ -1094,7 +1189,6 @@ export function buildTopSongsByGenre(
     score: Number(item.score.toFixed(2)),
   }));
 }
-
 export type SynesthesiaAtmosphere =
   | 'rain'
   | 'embers'

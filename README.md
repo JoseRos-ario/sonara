@@ -32,4 +32,3 @@ SONARA is a full-stack music workstation built with React, TypeScript, Vite, and
 ### 1. Clone the Repository
 ```bash
 git clone [https://github.com/JoseRos-ario/sonara.git](https://github.com/JoseRos-ario/sonara.git)
-cd sonara

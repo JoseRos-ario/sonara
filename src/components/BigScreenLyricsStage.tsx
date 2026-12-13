@@ -1,5 +1,11 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { createPortal } from 'react-dom';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
+import { createPortal } from "react-dom";
 import {
   ChevronLeft,
   ChevronRight,
@@ -14,7 +20,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   X,
-} from 'lucide-react';
+} from "lucide-react";
 import type {
   BigScreenLyricsPalette,
   BigScreenLyricsVariant,
@@ -22,16 +28,19 @@ import type {
   LyricsPayload,
   Track,
   UserPreferences,
-} from '../types/music';
+} from "../types/music";
 import {
+  analyzeLyricSynesthesia,
   buildKineticLineLayout,
+  computeReactiveAudioFrame,
   computeWordProgress,
   formatDuration,
   getContrastTextForHex,
+  getEffectiveLyricTime,
   getSpokenWordState,
   isWaitingForVocals,
 } from '../utils/musicLogic';
-import { ArtworkImage } from './ArtworkImage';
+import { ArtworkImage } from "./ArtworkImage";
 
 interface BigScreenLyricsStageProps {
   track: Track;
@@ -60,40 +69,40 @@ interface VariantOption {
 
 const BIG_SCREEN_VARIANTS: VariantOption[] = [
   {
-    id: 'editorial',
-    label: 'Editorial Mix',
-    shortLabel: 'Editorial',
-    desc: 'Italic serif + heavy sans hero',
+    id: "editorial",
+    label: "Editorial Mix",
+    shortLabel: "Editorial",
+    desc: "Italic serif + heavy sans hero",
   },
   {
-    id: 'poster',
-    label: 'Kinetic Poster',
-    shortLabel: 'Poster',
-    desc: 'High-contrast magazine lockup',
+    id: "poster",
+    label: "Kinetic Poster",
+    shortLabel: "Poster",
+    desc: "High-contrast magazine lockup",
   },
   {
-    id: 'neon',
-    label: 'Neon Glow',
-    shortLabel: 'Neon',
-    desc: 'Electric stage + horizon pulse',
+    id: "neon",
+    label: "Neon Glow",
+    shortLabel: "Neon",
+    desc: "Electric stage + horizon pulse",
   },
   {
-    id: 'minimal',
-    label: 'Apple Cinema',
-    shortLabel: 'Cinema',
-    desc: 'Widescreen focus-depth stream',
+    id: "minimal",
+    label: "Apple Cinema",
+    shortLabel: "Cinema",
+    desc: "Widescreen focus-depth stream",
   },
   {
-    id: 'typewriter',
-    label: 'Studio Deck',
-    shortLabel: 'Studio Deck',
-    desc: 'Monospace SMPTE hardware grid',
+    id: "typewriter",
+    label: "Studio Deck",
+    shortLabel: "Studio Deck",
+    desc: "Monospace SMPTE hardware grid",
   },
   {
-    id: 'karaoke',
-    label: 'Karaoke Spotlight',
-    shortLabel: 'Karaoke',
-    desc: 'Liquid word-by-word sweep',
+    id: "karaoke",
+    label: "Karaoke Spotlight",
+    shortLabel: "Karaoke",
+    desc: "Liquid word-by-word sweep",
   },
 ];
 
@@ -108,98 +117,101 @@ interface PaletteOption {
 
 const STAGE_PALETTES: PaletteOption[] = [
   {
-    id: 'umber',
-    label: 'Warm Umber',
-    swatch: 'radial-gradient(circle at 45% 40%, #6A331F, #230E07)',
-    defaultAccent: '#F6A584',
-    leadMuted: 'rgba(218, 148, 120, 0.72)',
-    leadCrisp: '#D9D0C9',
+    id: "umber",
+    label: "Warm Umber",
+    swatch: "radial-gradient(circle at 45% 40%, #6A331F, #230E07)",
+    defaultAccent: "#F6A584",
+    leadMuted: "rgba(218, 148, 120, 0.72)",
+    leadCrisp: "#D9D0C9",
   },
   {
-    id: 'album',
-    label: 'Album Glow',
-    swatch: 'linear-gradient(135deg, #FF4D00, #161822)',
-    defaultAccent: '#FFFFFF',
-    leadMuted: 'rgba(255, 255, 255, 0.54)',
-    leadCrisp: '#F4F4F6',
+    id: "album",
+    label: "Album Glow",
+    swatch: "linear-gradient(135deg, #FF4D00, #161822)",
+    defaultAccent: "#FFFFFF",
+    leadMuted: "rgba(255, 255, 255, 0.54)",
+    leadCrisp: "#F4F4F6",
   },
   {
-    id: 'midnight',
-    label: 'Midnight Ink',
-    swatch: 'radial-gradient(circle at 45% 40%, #1F3561, #070B16)',
-    defaultAccent: '#93C5FD',
-    leadMuted: 'rgba(147, 197, 253, 0.56)',
-    leadCrisp: '#E2E8F0',
+    id: "midnight",
+    label: "Midnight Ink",
+    swatch: "radial-gradient(circle at 45% 40%, #1F3561, #070B16)",
+    defaultAccent: "#93C5FD",
+    leadMuted: "rgba(147, 197, 253, 0.56)",
+    leadCrisp: "#E2E8F0",
   },
   {
-    id: 'emerald',
-    label: 'Forest Velvet',
-    swatch: 'radial-gradient(circle at 45% 40%, #184A39, #071711)',
-    defaultAccent: '#86EFAC',
-    leadMuted: 'rgba(134, 239, 172, 0.54)',
-    leadCrisp: '#DCECE3',
+    id: "emerald",
+    label: "Forest Velvet",
+    swatch: "radial-gradient(circle at 45% 40%, #184A39, #071711)",
+    defaultAccent: "#86EFAC",
+    leadMuted: "rgba(134, 239, 172, 0.54)",
+    leadCrisp: "#DCECE3",
   },
   {
-    id: 'crimson',
-    label: 'Crimson Noir',
-    swatch: 'radial-gradient(circle at 45% 40%, #5B1927, #1A060A)',
-    defaultAccent: '#FDA4AF',
-    leadMuted: 'rgba(253, 164, 175, 0.56)',
-    leadCrisp: '#F2DCE0',
+    id: "crimson",
+    label: "Crimson Noir",
+    swatch: "radial-gradient(circle at 45% 40%, #5B1927, #1A060A)",
+    defaultAccent: "#FDA4AF",
+    leadMuted: "rgba(253, 164, 175, 0.56)",
+    leadCrisp: "#F2DCE0",
   },
   {
-    id: 'obsidian',
-    label: 'Obsidian Mono',
-    swatch: 'radial-gradient(circle at 45% 40%, #27272E, #050507)',
-    defaultAccent: '#F8FAFC',
-    leadMuted: 'rgba(255, 255, 255, 0.45)',
-    leadCrisp: '#E4E4E7',
+    id: "obsidian",
+    label: "Obsidian Mono",
+    swatch: "radial-gradient(circle at 45% 40%, #27272E, #050507)",
+    defaultAccent: "#F8FAFC",
+    leadMuted: "rgba(255, 255, 255, 0.45)",
+    leadCrisp: "#E4E4E7",
   },
 ];
 
 const ACCENT_SWATCHES = [
-  { hex: '#F6A584', name: 'Warm Peach' },
-  { hex: '#FF4D00', name: 'Signal Orange' },
-  { hex: '#1DB954', name: 'Emerald Mint' },
-  { hex: '#60A5FA', name: 'Ice Blue' },
-  { hex: '#FB7185', name: 'Coral Rose' },
-  { hex: '#FFFFFF', name: 'Pure White' },
+  { hex: "#F6A584", name: "Warm Peach" },
+  { hex: "#FF4D00", name: "Signal Orange" },
+  { hex: "#1DB954", name: "Emerald Mint" },
+  { hex: "#60A5FA", name: "Ice Blue" },
+  { hex: "#FB7185", name: "Coral Rose" },
+  { hex: "#FFFFFF", name: "Pure White" },
 ];
 
 // Deterministic organic dust motes matching the soft floating bokeh specks in the reference
 const DUST_MOTES = Array.from({ length: 26 }, (_, i) => {
-  const x = (i * 37.3 + 11) % 94 + 3;
-  const y = (i * 53.7 + 7) % 88 + 6;
+  const x = ((i * 37.3 + 11) % 94) + 3;
+  const y = ((i * 53.7 + 7) % 88) + 6;
   const size = i % 5 === 0 ? 4.5 : i % 3 === 0 ? 3 : 2;
   const opacity = i % 4 === 0 ? 0.42 : i % 2 === 0 ? 0.28 : 0.16;
   const dur = 11 + (i % 7) * 2.4;
   const delay = -((i * 1.9) % 12);
-  const dx = ((i % 2 === 0 ? 1 : -1) * (10 + (i % 5) * 6));
+  const dx = (i % 2 === 0 ? 1 : -1) * (10 + (i % 5) * 6);
   const dy = -(16 + (i % 6) * 8);
   return { id: i, x, y, size, opacity, dur, delay, dx, dy };
 });
 
 function formatOffsetLabel(offsetSec: number): string {
-  if (Math.abs(offsetSec) < 0.05) return '0.0s';
-  const sign = offsetSec > 0 ? '+' : '';
+  if (Math.abs(offsetSec) < 0.05) return "0.0s";
+  const sign = offsetSec > 0 ? "+" : "";
   return `${sign}${offsetSec.toFixed(1)}s`;
 }
 
-function buildPaletteBackground(palette: BigScreenLyricsPalette, accentHex: string): string {
+function buildPaletteBackground(
+  palette: BigScreenLyricsPalette,
+  accentHex: string,
+): string {
   switch (palette) {
-    case 'umber':
-      return 'radial-gradient(ellipse at 50% 48%, #5B2B18 0%, #3E1C10 46%, #240F08 82%, #180904 100%)';
-    case 'album':
+    case "umber":
+      return "radial-gradient(ellipse at 50% 48%, #5B2B18 0%, #3E1C10 46%, #240F08 82%, #180904 100%)";
+    case "album":
       return `radial-gradient(ellipse at 50% 44%, ${accentHex}66 0%, ${accentHex}24 42%, #0A0B10 86%, #050608 100%)`;
-    case 'midnight':
-      return 'radial-gradient(ellipse at 50% 45%, #1E3664 0%, #101E3A 48%, #070D1C 86%, #040710 100%)';
-    case 'emerald':
-      return 'radial-gradient(ellipse at 50% 46%, #184C3B 0%, #0D2E23 48%, #061812 86%, #040E0A 100%)';
-    case 'crimson':
-      return 'radial-gradient(ellipse at 50% 46%, #5D1A29 0%, #370D17 48%, #1A050A 86%, #0F0205 100%)';
-    case 'obsidian':
+    case "midnight":
+      return "radial-gradient(ellipse at 50% 45%, #1E3664 0%, #101E3A 48%, #070D1C 86%, #040710 100%)";
+    case "emerald":
+      return "radial-gradient(ellipse at 50% 46%, #184C3B 0%, #0D2E23 48%, #061812 86%, #040E0A 100%)";
+    case "crimson":
+      return "radial-gradient(ellipse at 50% 46%, #5D1A29 0%, #370D17 48%, #1A050A 86%, #0F0205 100%)";
+    case "obsidian":
     default:
-      return 'radial-gradient(ellipse at 50% 45%, #1C1E26 0%, #0D0E12 52%, #050608 100%)';
+      return "radial-gradient(ellipse at 50% 45%, #1C1E26 0%, #0D0E12 52%, #050608 100%)";
   }
 }
 
@@ -236,12 +248,24 @@ export function BigScreenLyricsStage({
   onUpdatePreferences,
 }: BigScreenLyricsStageProps) {
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<"stage" | "backdrop">("stage");
+  const [stageFxMode, setStageFxMode] = useState<
+    "aurora" | "laser" | "prism" | "synesthesia" | "void"
+  >("aurora");
+  const [glowIntensity, setGlowIntensity] = useState(1.1);
+  const [showSpectrumFloor, setShowSpectrumFloor] = useState(true);
+  const [autoHideHud, setAutoHideHud] = useState(false);
+  const [hudVisible, setHudVisible] = useState(true);
   const [syncPickerOpen, setSyncPickerOpen] = useState(false);
   const [plainLineIdx, setPlainLineIdx] = useState(0);
+  const stageCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hideTimerRef = useRef<number | null>(null);
 
-  const variant: BigScreenLyricsVariant = preferences.bigScreenVariant ?? 'editorial';
-  const palette: BigScreenLyricsPalette = preferences.bigScreenPalette ?? 'umber';
-  const accent = preferences.bigScreenAccent || '#F6A584';
+  const variant: BigScreenLyricsVariant =
+    preferences.bigScreenVariant ?? "editorial";
+  const palette: BigScreenLyricsPalette =
+    preferences.bigScreenPalette ?? "umber";
+  const accent = preferences.bigScreenAccent || "#F6A584";
   const scale = preferences.bigScreenScale ?? 1;
   const grainEnabled = preferences.bigScreenGrain ?? true;
   const particlesEnabled = preferences.bigScreenParticles ?? true;
@@ -256,12 +280,12 @@ export function BigScreenLyricsStage({
 
   // Build unified display lines (supports both synced LRC and unsynchronized lyrics)
   const displayLines = useMemo<LyricLine[]>(() => {
-    if (lyrics.status === 'synchronized' && lyrics.lines.length > 0) {
+    if (lyrics.status === "synchronized" && lyrics.lines.length > 0) {
       return lyrics.lines;
     }
-    if (lyrics.status === 'unsynchronized' && lyrics.plainText.trim()) {
+    if (lyrics.status === "unsynchronized" && lyrics.plainText.trim()) {
       return lyrics.plainText
-        .split('\n')
+        .split("\n")
         .map((s) => s.trim())
         .filter(Boolean)
         .map((txt, idx) => buildSyntheticLineFromText(txt, idx));
@@ -278,7 +302,7 @@ export function BigScreenLyricsStage({
   // Escape key closes Big-Screen (or closes drawer first)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === "Escape") {
         if (customizeOpen) {
           setCustomizeOpen(false);
         } else if (syncPickerOpen) {
@@ -286,51 +310,240 @@ export function BigScreenLyricsStage({
         } else {
           onClose();
         }
-      } else if (lyrics.status === 'unsynchronized' && displayLines.length > 0) {
-        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      } else if (
+        lyrics.status === "unsynchronized" &&
+        displayLines.length > 0
+      ) {
+        if (e.key === "ArrowRight" || e.key === "ArrowDown") {
           setPlainLineIdx((i) => Math.min(displayLines.length - 1, i + 1));
-        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
           setPlainLineIdx((i) => Math.max(0, i - 1));
         }
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [customizeOpen, syncPickerOpen, onClose, lyrics.status, displayLines.length]);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    customizeOpen,
+    syncPickerOpen,
+    onClose,
+    lyrics.status,
+    displayLines.length,
+  ]);
 
-  const effectiveTimeSec = Math.max(0, currentTimeSec + syncOffsetSec);
-  const wordPopActive = wordPopEnabled && lyrics.status === 'synchronized';
+  const effectiveTimeSec = getEffectiveLyricTime(currentTimeSec, syncOffsetSec, 0.04);
+  const wordPopActive = wordPopEnabled && lyrics.status === "synchronized";
   const waitingForVocals =
-    wordPopActive && isWaitingForVocals(displayLines, activeIdx, effectiveTimeSec);
+    wordPopActive &&
+    isWaitingForVocals(displayLines, activeIdx, effectiveTimeSec);
 
   const resolvedIdx =
-    lyrics.status === 'synchronized'
-      ? Math.max(0, Math.min(displayLines.length - 1, activeIdx >= 0 ? activeIdx : 0))
+    lyrics.status === "synchronized"
+      ? Math.max(
+          0,
+          Math.min(displayLines.length - 1, activeIdx >= 0 ? activeIdx : 0),
+        )
       : Math.max(0, Math.min(displayLines.length - 1, plainLineIdx));
 
   const activeLine = displayLines[resolvedIdx] ?? null;
   const prevLine = resolvedIdx > 0 ? displayLines[resolvedIdx - 1] : null;
-  const nextLine = resolvedIdx + 1 < displayLines.length ? displayLines[resolvedIdx + 1] : null;
+  const nextLine =
+    resolvedIdx + 1 < displayLines.length
+      ? displayLines[resolvedIdx + 1]
+      : null;
 
   const kineticComposition = useMemo(
-    () => (activeLine ? buildKineticLineLayout(activeLine.words) : { lead: [], hero: [] }),
+    () =>
+      activeLine
+        ? buildKineticLineLayout(activeLine.words)
+        : { lead: [], hero: [] },
     [activeLine],
   );
 
   const lineProgress = useMemo(() => {
-    if (!activeLine || lyrics.status !== 'synchronized') return 0.65;
+    if (!activeLine || lyrics.status !== "synchronized") return 0.65;
     const span = Math.max(0.4, activeLine.endSec - activeLine.timeSec);
-    return Math.max(0, Math.min(1, (effectiveTimeSec - activeLine.timeSec) / span));
+    return Math.max(
+      0,
+      Math.min(1, (effectiveTimeSec - activeLine.timeSec) / span),
+    );
   }, [activeLine, lyrics.status, effectiveTimeSec]);
 
   const trackProgressPct =
-    track.durationSec > 0 ? Math.min(100, Math.max(0, (currentTimeSec / track.durationSec) * 100)) : 0;
+    track.durationSec > 0
+      ? Math.min(100, Math.max(0, (currentTimeSec / track.durationSec) * 100))
+      : 0;
 
   const stageBg = useMemo(
     () => buildPaletteBackground(palette, track.accentHex),
     [palette, track.accentHex],
   );
 
+  const stageFxRef = useRef({
+    stageFxMode,
+    glowIntensity,
+    showSpectrumFloor,
+    accent,
+    trackAccent: track.accentHex,
+    bpm: track.bpm || 116,
+    mood: track.mood,
+    genre: track.genre,
+    activeText: activeLine?.text,
+    currentTimeSec,
+    trackId: track.id,
+  });
+  stageFxRef.current = {
+    stageFxMode,
+    glowIntensity,
+    showSpectrumFloor,
+    accent,
+    trackAccent: track.accentHex,
+    bpm: track.bpm || 116,
+    mood: track.mood,
+    genre: track.genre,
+    activeText: activeLine?.text,
+    currentTimeSec,
+    trackId: track.id,
+  };
+
+  useEffect(() => {
+    const canvas = stageCanvasRef.current;
+    if (!canvas || stageFxMode === "void") return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    let rafId = 0;
+    let lastMs = performance.now();
+    let phase = 0;
+
+    const tick = (nowMs: number) => {
+      const dt = Math.min(0.05, Math.max(0.008, (nowMs - lastMs) / 1000));
+      lastMs = nowMs;
+
+      const fx = stageFxRef.current;
+      phase += dt * (isPlaying ? fx.bpm / 60 : 0.25);
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = canvas.clientWidth || window.innerWidth;
+      const h = canvas.clientHeight || window.innerHeight;
+      if (
+        canvas.width !== Math.floor(w * dpr) ||
+        canvas.height !== Math.floor(h * dpr)
+      ) {
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+      }
+
+      const syn = analyzeLyricSynesthesia(
+        fx.activeText,
+        fx.mood,
+        fx.genre,
+        fx.accent,
+      );
+      const c1 = fx.stageFxMode === "synesthesia" ? syn.primaryHex : fx.accent;
+      const c2 =
+        fx.stageFxMode === "synesthesia" ? syn.secondaryHex : fx.trackAccent;
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, w, h);
+
+      // 1. Orbiting Aurora / Prism Glow Orbs
+      if (
+        fx.stageFxMode === "aurora" ||
+        fx.stageFxMode === "prism" ||
+        fx.stageFxMode === "synesthesia"
+      ) {
+        ctx.globalCompositeOperation = "screen";
+        const orbs = [
+          {
+            x: w * (0.24 + 0.16 * Math.sin(phase * 0.6)),
+            y: h * (0.28 + 0.14 * Math.cos(phase * 0.5)),
+            r: Math.max(w, h) * 0.44,
+            color: c1,
+          },
+          {
+            x: w * (0.76 + 0.14 * Math.cos(phase * 0.55)),
+            y: h * (0.72 + 0.12 * Math.sin(phase * 0.45)),
+            r: Math.max(w, h) * 0.4,
+            color: c2,
+          },
+        ];
+        for (const orb of orbs) {
+          const g = ctx.createRadialGradient(
+            orb.x,
+            orb.y,
+            0,
+            orb.x,
+            orb.y,
+            orb.r,
+          );
+          const alpha = Math.round(Math.min(160, 70 * fx.glowIntensity))
+            .toString(16)
+            .padStart(2, "0");
+          g.addColorStop(0, `${orb.color}${alpha}`);
+          g.addColorStop(0.55, `${orb.color}22`);
+          g.addColorStop(1, "transparent");
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, w, h);
+        }
+        ctx.globalCompositeOperation = "source-over";
+      }
+
+      // 2. Sweeping Concert Spotlights
+      if (fx.stageFxMode === "laser") {
+        ctx.globalCompositeOperation = "screen";
+        for (let b = 0; b < 3; b++) {
+          const ox = w * (0.2 + b * 0.3);
+          const angle =
+            Math.PI * 0.5 + Math.sin(phase * (0.65 + b * 0.2) + b * 1.5) * 0.48;
+          const tx = ox + Math.cos(angle) * h * 1.25;
+          const ty = Math.sin(angle) * h * 1.25;
+          const spread = w * 0.18;
+          const grad = ctx.createLinearGradient(ox, 0, tx, ty);
+          const alpha = Math.round(Math.min(150, 64 * fx.glowIntensity))
+            .toString(16)
+            .padStart(2, "0");
+          grad.addColorStop(0, `${b % 2 === 0 ? c1 : c2}${alpha}`);
+          grad.addColorStop(1, "transparent");
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(ox - 14, 0);
+          ctx.lineTo(ox + 14, 0);
+          ctx.lineTo(tx + spread, ty);
+          ctx.lineTo(tx - spread, ty);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.globalCompositeOperation = "source-over";
+      }
+
+      // 3. Beat-Reactive Spectrum Horizon
+      if (fx.showSpectrumFloor) {
+        const frame = computeReactiveAudioFrame({
+          trackId: fx.trackId,
+          bpm: fx.bpm,
+          currentTimeSec: fx.currentTimeSec,
+          isPlaying,
+          binCount: 72,
+        });
+        const barCount = 72;
+        const barW = w / barCount;
+        for (let i = 0; i < barCount; i++) {
+          const lvl = (frame.freq[i] || 0) / 255;
+          const barH = Math.max(3, lvl * 92 * fx.glowIntensity);
+          ctx.fillStyle = `${i % 2 === 0 ? c1 : c2}55`;
+          ctx.fillRect(i * barW + 1, h - barH, Math.max(1, barW - 2), barH);
+        }
+      }
+
+      ctx.restore();
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [stageFxMode, isPlaying]);
   const handleSelectPalette = (p: PaletteOption) => {
     onUpdatePreferences({
       bigScreenPalette: p.id,
@@ -341,7 +554,10 @@ export function BigScreenLyricsStage({
   const handleProgressBarClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0) return;
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const ratio = Math.max(
+      0,
+      Math.min(1, (e.clientX - rect.left) / rect.width),
+    );
     onSeek(ratio * track.durationSec);
   };
 
@@ -359,7 +575,8 @@ export function BigScreenLyricsStage({
               backgroundColor: accent,
               boxShadow: `0 0 22px ${accent}99`,
               animationDelay: `${delayMs}ms`,
-              animationPlayState: isPlaying && animationsEnabled ? 'running' : 'paused',
+              animationPlayState:
+                isPlaying && animationsEnabled ? "running" : "paused",
             }}
           />
         ))}
@@ -379,13 +596,13 @@ export function BigScreenLyricsStage({
 
     const visibleLead = wordPopActive
       ? kineticComposition.lead.filter(
-          (t) => getSpokenWordState(t.word, effectiveTimeSec) !== 'hidden',
+          (t) => getSpokenWordState(t.word, effectiveTimeSec) !== "hidden",
         )
       : kineticComposition.lead;
 
     const visibleHero = wordPopActive
       ? kineticComposition.hero.filter(
-          (t) => getSpokenWordState(t.word, effectiveTimeSec) !== 'hidden',
+          (t) => getSpokenWordState(t.word, effectiveTimeSec) !== "hidden",
         )
       : kineticComposition.hero;
 
@@ -398,7 +615,7 @@ export function BigScreenLyricsStage({
         data-revealed-words={revealedCount}
         data-total-words={activeLine.words.length}
         className={`w-full max-w-5xl mx-auto px-6 text-center select-none ${
-          !wordPopActive && animationsEnabled ? 'sonara-lyric-stage-enter' : ''
+          !wordPopActive && animationsEnabled ? "sonara-lyric-stage-enter" : ""
         }`}
       >
         {/* Top Lead Tier: mixed italic serif + heavy geometric sans popping in on beat */}
@@ -409,39 +626,39 @@ export function BigScreenLyricsStage({
           >
             {visibleLead.map((token) => {
               const state =
-                lyrics.status === 'synchronized'
+                lyrics.status === "synchronized"
                   ? getSpokenWordState(token.word, effectiveTimeSec)
-                  : 'spoken';
-              const isSpeaking = state === 'speaking';
-              const isSung = state !== 'hidden';
-              const isSerif = token.face === 'serif-italic';
+                  : "spoken";
+              const isSpeaking = state === "speaking";
+              const isSung = state !== "hidden";
+              const isSerif = token.face === "serif-italic";
               return (
                 <span
                   key={`${activeLine.id}-lead-${token.index}`}
-                  className={`${wordPopActive && animationsEnabled ? 'sonara-word-pop' : ''} transition-colors duration-300`}
+                  className={`${wordPopActive && animationsEnabled ? "sonara-word-pop" : ""} transition-colors duration-300`}
                   style={{
                     fontFamily: isSerif
                       ? "'Fraunces', Georgia, serif"
                       : "'Outfit', -apple-system, sans-serif",
-                    fontStyle: isSerif ? 'italic' : 'normal',
+                    fontStyle: isSerif ? "italic" : "normal",
                     fontWeight: isSerif ? 700 : 800,
-                    letterSpacing: isSerif ? '-0.015em' : '-0.025em',
+                    letterSpacing: isSerif ? "-0.015em" : "-0.025em",
                     color: isSerif
                       ? isSpeaking
                         ? accent
                         : isSung
                           ? paletteMeta.leadMuted
-                          : 'rgba(255,255,255,0.44)'
+                          : "rgba(255,255,255,0.44)"
                       : isSpeaking
-                        ? '#FFFFFF'
+                        ? "#FFFFFF"
                         : isSung
                           ? paletteMeta.leadCrisp
-                          : 'rgba(255,255,255,0.58)',
+                          : "rgba(255,255,255,0.58)",
                     textShadow: isSpeaking
                       ? `0 0 22px ${accent}66, 0 2px 18px rgba(0,0,0,0.35)`
                       : isSung
-                        ? '0 2px 20px rgba(0,0,0,0.3)'
-                        : 'none',
+                        ? "0 2px 20px rgba(0,0,0,0.3)"
+                        : "none",
                   }}
                 >
                   {token.word.text}
@@ -459,22 +676,26 @@ export function BigScreenLyricsStage({
           >
             {visibleHero.map((token) => {
               const state =
-                lyrics.status === 'synchronized'
+                lyrics.status === "synchronized"
                   ? getSpokenWordState(token.word, effectiveTimeSec)
-                  : 'spoken';
-              const activeBoost = state === 'speaking';
-              const isSerif = token.face === 'serif-italic';
+                  : "spoken";
+              const activeBoost = state === "speaking";
+              const isSerif = token.face === "serif-italic";
               return (
                 <span
                   key={`${activeLine.id}-hero-${token.index}`}
-                  className={wordPopActive && animationsEnabled ? 'sonara-hero-word-pop' : ''}
+                  className={
+                    wordPopActive && animationsEnabled
+                      ? "sonara-hero-word-pop"
+                      : ""
+                  }
                   style={{
                     fontFamily: isSerif
                       ? "'Fraunces', Georgia, serif"
                       : "'Outfit', -apple-system, sans-serif",
-                    fontStyle: isSerif ? 'italic' : 'normal',
+                    fontStyle: isSerif ? "italic" : "normal",
                     fontWeight: isSerif ? 800 : 900,
-                    letterSpacing: isSerif ? '-0.02em' : '-0.03em',
+                    letterSpacing: isSerif ? "-0.02em" : "-0.03em",
                     color: accent,
                     textShadow: activeBoost
                       ? `0 0 32px ${accent}AA, 0 0 80px ${accent}5E, 0 6px 24px rgba(0,0,0,0.35)`
@@ -494,7 +715,7 @@ export function BigScreenLyricsStage({
             className="mt-10 text-sm sm:text-base tracking-wide max-w-2xl mx-auto truncate transition-opacity duration-300"
             style={{
               fontFamily: "'Plus Jakarta Sans', sans-serif",
-              color: 'rgba(255,255,255,0.32)',
+              color: "rgba(255,255,255,0.32)",
             }}
           >
             {nextLine.text}
@@ -512,13 +733,13 @@ export function BigScreenLyricsStage({
 
     const visibleLead = wordPopActive
       ? kineticComposition.lead.filter(
-          (t) => getSpokenWordState(t.word, effectiveTimeSec) !== 'hidden',
+          (t) => getSpokenWordState(t.word, effectiveTimeSec) !== "hidden",
         )
       : kineticComposition.lead;
 
     const visibleHero = wordPopActive
       ? kineticComposition.hero.filter(
-          (t) => getSpokenWordState(t.word, effectiveTimeSec) !== 'hidden',
+          (t) => getSpokenWordState(t.word, effectiveTimeSec) !== "hidden",
         )
       : kineticComposition.hero;
 
@@ -529,7 +750,7 @@ export function BigScreenLyricsStage({
         data-revealed-words={visibleLead.length + visibleHero.length}
         data-total-words={activeLine.words.length}
         className={`w-full max-w-5xl mx-auto px-6 sm:px-12 select-none ${
-          !wordPopActive && animationsEnabled ? 'sonara-lyric-stage-enter' : ''
+          !wordPopActive && animationsEnabled ? "sonara-lyric-stage-enter" : ""
         }`}
       >
         <div className="flex items-center justify-between text-[11px] font-mono-tabular uppercase tracking-[0.26em] text-white/45 pb-4 border-b border-white/15 mb-8">
@@ -537,7 +758,8 @@ export function BigScreenLyricsStage({
             {track.artist} — {track.album}
           </span>
           <span>
-            {String(resolvedIdx + 1).padStart(2, '0')} / {String(displayLines.length).padStart(2, '0')}
+            {String(resolvedIdx + 1).padStart(2, "0")} /{" "}
+            {String(displayLines.length).padStart(2, "0")}
           </span>
         </div>
 
@@ -553,15 +775,15 @@ export function BigScreenLyricsStage({
           >
             {visibleLead.map((token) => {
               const state =
-                lyrics.status === 'synchronized'
+                lyrics.status === "synchronized"
                   ? getSpokenWordState(token.word, effectiveTimeSec)
-                  : 'spoken';
-              const sung = state !== 'hidden';
+                  : "spoken";
+              const sung = state !== "hidden";
               return (
                 <span
                   key={`${activeLine.id}-pl-${token.index}`}
-                  className={`${wordPopActive && animationsEnabled ? 'sonara-word-pop' : ''} transition-colors duration-200`}
-                  style={{ color: sung ? '#FFFFFF' : 'rgba(255,255,255,0.42)' }}
+                  className={`${wordPopActive && animationsEnabled ? "sonara-word-pop" : ""} transition-colors duration-200`}
+                  style={{ color: sung ? "#FFFFFF" : "rgba(255,255,255,0.42)" }}
                 >
                   {token.word.text}
                 </span>
@@ -574,24 +796,26 @@ export function BigScreenLyricsStage({
           <div className="flex flex-wrap items-center gap-3 mt-3">
             <div
               className={`inline-flex flex-wrap items-baseline gap-x-[0.26em] px-5 sm:px-7 py-2 sm:py-3 rounded-xl shadow-2xl ${
-                wordPopActive && animationsEnabled ? 'sonara-hero-word-pop' : ''
+                wordPopActive && animationsEnabled ? "sonara-hero-word-pop" : ""
               }`}
               style={{
                 backgroundColor: accent,
                 color: contrastInk,
                 fontFamily: "'Fraunces', Georgia, serif",
-                fontStyle: 'italic',
+                fontStyle: "italic",
                 fontWeight: 800,
                 fontSize: heroSize,
                 lineHeight: 1.02,
-                letterSpacing: '-0.025em',
+                letterSpacing: "-0.025em",
                 boxShadow: `0 22px 60px -18px ${accent}88`,
               }}
             >
               {visibleHero.map((token) => (
                 <span
                   key={`${activeLine.id}-ph-${token.index}`}
-                  className={wordPopActive && animationsEnabled ? 'sonara-word-pop' : ''}
+                  className={
+                    wordPopActive && animationsEnabled ? "sonara-word-pop" : ""
+                  }
                 >
                   {token.word.text}
                 </span>
@@ -621,11 +845,11 @@ export function BigScreenLyricsStage({
         word,
         idx,
         state:
-          lyrics.status === 'synchronized'
+          lyrics.status === "synchronized"
             ? getSpokenWordState(word, effectiveTimeSec)
-            : ('spoken' as const),
+            : ("spoken" as const),
       }))
-      .filter((item) => !wordPopActive || item.state !== 'hidden');
+      .filter((item) => !wordPopActive || item.state !== "hidden");
 
     return (
       <div
@@ -634,7 +858,7 @@ export function BigScreenLyricsStage({
         data-revealed-words={visibleWords.length}
         data-total-words={activeLine.words.length}
         className={`relative w-full max-w-5xl mx-auto px-6 text-center select-none ${
-          !wordPopActive && animationsEnabled ? 'sonara-lyric-stage-enter' : ''
+          !wordPopActive && animationsEnabled ? "sonara-lyric-stage-enter" : ""
         }`}
       >
         {/* Dual Soft Aurora Glows */}
@@ -660,19 +884,19 @@ export function BigScreenLyricsStage({
           }}
         >
           {visibleWords.map(({ word, idx, state }) => {
-            const lit = state !== 'hidden';
-            const activeNow = state === 'speaking';
+            const lit = state !== "hidden";
+            const activeNow = state === "speaking";
             return (
               <span
                 key={`${activeLine.id}-neon-${idx}`}
-                className={`${wordPopActive && animationsEnabled ? 'sonara-word-pop' : ''} transition-all duration-200`}
+                className={`${wordPopActive && animationsEnabled ? "sonara-word-pop" : ""} transition-all duration-200`}
                 style={{
-                  color: lit ? '#FFFFFF' : 'rgba(255,255,255,0.28)',
+                  color: lit ? "#FFFFFF" : "rgba(255,255,255,0.28)",
                   textShadow: activeNow
                     ? `0 0 22px ${accent}, 0 0 48px ${accent}DD, 0 0 96px ${accent}88`
                     : lit
                       ? `0 0 14px ${accent}AA, 0 0 36px ${accent}55`
-                      : 'none',
+                      : "none",
                 }}
               >
                 {word.text}
@@ -724,7 +948,7 @@ export function BigScreenLyricsStage({
                     wi,
                     state: getSpokenWordState(w, effectiveTimeSec),
                   }))
-                  .filter((item) => item.state !== 'hidden')
+                  .filter((item) => item.state !== "hidden")
               : null;
 
           return (
@@ -732,7 +956,7 @@ export function BigScreenLyricsStage({
               key={line.id}
               type="button"
               onClick={() => {
-                if (lyrics.status === 'synchronized') {
+                if (lyrics.status === "synchronized") {
                   onSeek(Math.max(0, line.timeSec - syncOffsetSec));
                 } else {
                   setPlainLineIdx(actualIdx);
@@ -745,29 +969,37 @@ export function BigScreenLyricsStage({
                 fontSize: isCurrent ? activeSize : baseSize,
                 lineHeight: 1.15,
                 opacity: isCurrent ? 1 : dist === 1 ? 0.42 : 0.18,
-                filter: dist >= 2 ? 'blur(1.4px)' : dist === 1 ? 'blur(0.4px)' : 'none',
-                color: isCurrent ? '#FFFFFF' : 'rgba(255,255,255,0.85)',
-                textShadow: isCurrent ? `0 0 36px ${accent}55` : 'none',
+                filter:
+                  dist >= 2
+                    ? "blur(1.4px)"
+                    : dist === 1
+                      ? "blur(0.4px)"
+                      : "none",
+                color: isCurrent ? "#FFFFFF" : "rgba(255,255,255,0.85)",
+                textShadow: isCurrent ? `0 0 36px ${accent}55` : "none",
               }}
             >
-              {isCurrent && lyrics.status === 'synchronized' ? (
+              {isCurrent && lyrics.status === "synchronized" ? (
                 <span className="inline-flex flex-wrap justify-center gap-x-[0.26em] min-h-[1.15em]">
                   {activeWords
                     ? activeWords.map(({ w, wi, state }) => (
                         <span
                           key={`${line.id}-cin-${wi}`}
-                          className={animationsEnabled ? 'sonara-word-pop' : ''}
-                          style={{ color: state === 'speaking' ? '#FFFFFF' : accent }}
+                          className={animationsEnabled ? "sonara-word-pop" : ""}
+                          style={{
+                            color: state === "speaking" ? "#FFFFFF" : accent,
+                          }}
                         >
                           {w.text}
                         </span>
                       ))
                     : line.words.map((w, wi) => {
-                        const sung = computeWordProgress(w, effectiveTimeSec) > 0;
+                        const sung =
+                          computeWordProgress(w, effectiveTimeSec) > 0;
                         return (
                           <span
                             key={`${line.id}-cin-${wi}`}
-                            style={{ color: sung ? accent : '#FFFFFF' }}
+                            style={{ color: sung ? accent : "#FFFFFF" }}
                           >
                             {w.text}
                           </span>
@@ -793,11 +1025,11 @@ export function BigScreenLyricsStage({
         word,
         wIdx,
         state:
-          lyrics.status === 'synchronized'
+          lyrics.status === "synchronized"
             ? getSpokenWordState(word, effectiveTimeSec)
-            : ('spoken' as const),
+            : ("spoken" as const),
       }))
-      .filter((item) => !wordPopActive || item.state !== 'hidden');
+      .filter((item) => !wordPopActive || item.state !== "hidden");
 
     return (
       <div
@@ -806,7 +1038,7 @@ export function BigScreenLyricsStage({
         data-revealed-words={visibleWords.length}
         data-total-words={activeLine.words.length}
         className={`w-full max-w-4xl mx-auto px-6 sm:px-10 select-none ${
-          !wordPopActive && animationsEnabled ? 'sonara-lyric-stage-enter' : ''
+          !wordPopActive && animationsEnabled ? "sonara-lyric-stage-enter" : ""
         }`}
         style={{ fontFamily: "'JetBrains Mono', monospace" }}
       >
@@ -816,23 +1048,27 @@ export function BigScreenLyricsStage({
             <span
               className="w-2.5 h-2.5 rounded-full"
               style={{
-                backgroundColor: isPlaying ? accent : 'rgba(255,255,255,0.3)',
-                boxShadow: isPlaying ? `0 0 12px ${accent}` : 'none',
+                backgroundColor: isPlaying ? accent : "rgba(255,255,255,0.3)",
+                boxShadow: isPlaying ? `0 0 12px ${accent}` : "none",
               }}
             />
-            <span style={{ color: accent }}>[{formatDuration(effectiveTimeSec)}]</span>
+            <span style={{ color: accent }}>
+              [{formatDuration(effectiveTimeSec)}]
+            </span>
             <span>SYNC {formatOffsetLabel(syncOffsetSec)}</span>
           </div>
           <span>
-            LINE {String(resolvedIdx + 1).padStart(2, '0')} /{' '}
-            {String(displayLines.length).padStart(2, '0')}
+            LINE {String(resolvedIdx + 1).padStart(2, "0")} /{" "}
+            {String(displayLines.length).padStart(2, "0")}
           </span>
         </div>
 
         {/* Previous line echo */}
         {prevLine && (
           <div className="text-xs sm:text-sm text-white/30 mb-5 flex items-baseline gap-3">
-            <span className="shrink-0">[{formatDuration(prevLine.timeSec)}]</span>
+            <span className="shrink-0">
+              [{formatDuration(prevLine.timeSec)}]
+            </span>
             <span className="truncate">{prevLine.text}</span>
           </div>
         )}
@@ -847,16 +1083,19 @@ export function BigScreenLyricsStage({
             style={{ fontSize: textSize }}
           >
             {visibleWords.map(({ word, wIdx, state }, pos) => {
-              const sung = state !== 'hidden';
+              const sung = state !== "hidden";
               const isHead =
-                state === 'speaking' || (wordPopActive && pos === visibleWords.length - 1);
+                state === "speaking" ||
+                (wordPopActive && pos === visibleWords.length - 1);
               return (
                 <span
                   key={`${activeLine.id}-tw-${wIdx}`}
-                  className={`${wordPopActive && animationsEnabled ? 'sonara-word-pop' : ''} inline-flex items-center`}
-                  style={{ color: sung ? '#FFFFFF' : 'rgba(255,255,255,0.34)' }}
+                  className={`${wordPopActive && animationsEnabled ? "sonara-word-pop" : ""} inline-flex items-center`}
+                  style={{ color: sung ? "#FFFFFF" : "rgba(255,255,255,0.34)" }}
                 >
-                  <span style={state === 'speaking' ? { color: accent } : undefined}>
+                  <span
+                    style={state === "speaking" ? { color: accent } : undefined}
+                  >
                     {word.text}
                   </span>
                   {isHead && (
@@ -896,15 +1135,15 @@ export function BigScreenLyricsStage({
         word,
         wIdx,
         state:
-          lyrics.status === 'synchronized'
+          lyrics.status === "synchronized"
             ? getSpokenWordState(word, effectiveTimeSec)
-            : ('spoken' as const),
+            : ("spoken" as const),
         prog:
-          lyrics.status === 'synchronized'
+          lyrics.status === "synchronized"
             ? computeWordProgress(word, effectiveTimeSec)
             : 1,
       }))
-      .filter((item) => !wordPopActive || item.state !== 'hidden');
+      .filter((item) => !wordPopActive || item.state !== "hidden");
 
     return (
       <div
@@ -913,7 +1152,7 @@ export function BigScreenLyricsStage({
         data-revealed-words={visibleWords.length}
         data-total-words={activeLine.words.length}
         className={`w-full max-w-5xl mx-auto px-6 text-center select-none ${
-          !wordPopActive && animationsEnabled ? 'sonara-lyric-stage-enter' : ''
+          !wordPopActive && animationsEnabled ? "sonara-lyric-stage-enter" : ""
         }`}
       >
         <div
@@ -926,17 +1165,22 @@ export function BigScreenLyricsStage({
           }}
         >
           {visibleWords.map(({ word, wIdx, prog }) => {
-            const pct = Math.max(wordPopActive ? 15 : 0, Math.round(prog * 100));
+            const pct = Math.max(
+              wordPopActive ? 15 : 0,
+              Math.round(prog * 100),
+            );
             return (
               <span
                 key={`${activeLine.id}-kar-${wIdx}`}
-                className={wordPopActive && animationsEnabled ? 'sonara-word-pop' : ''}
+                className={
+                  wordPopActive && animationsEnabled ? "sonara-word-pop" : ""
+                }
                 style={{
                   backgroundImage: `linear-gradient(90deg, ${accent} ${pct}%, rgba(255,255,255,0.34) ${pct}%)`,
-                  WebkitBackgroundClip: 'text',
-                  backgroundClip: 'text',
-                  WebkitTextFillColor: 'transparent',
-                  color: 'transparent',
+                  WebkitBackgroundClip: "text",
+                  backgroundClip: "text",
+                  WebkitTextFillColor: "transparent",
+                  color: "transparent",
                   filter:
                     prog > 0 && prog < 1
                       ? `drop-shadow(0 0 18px ${accent}99)`
@@ -970,6 +1214,11 @@ export function BigScreenLyricsStage({
     );
   };
 
+  const chromeFadeClass =
+    autoHideHud && !hudVisible && !customizeOpen && !syncPickerOpen
+      ? "opacity-0 pointer-events-none"
+      : "opacity-100";
+
   const stageContent = (
     <div
       role="dialog"
@@ -978,27 +1227,50 @@ export function BigScreenLyricsStage({
       data-testid="big-screen-lyrics-stage"
       data-big-screen-variant={variant}
       data-big-screen-palette={palette}
+      onMouseMove={() => {
+        if (!autoHideHud) return;
+        setHudVisible(true);
+        if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = window.setTimeout(
+          () => setHudVisible(false),
+          2600,
+        );
+      }}
       className="fixed inset-0 z-[100] flex flex-col justify-between text-white overflow-hidden"
-      style={{ background: stageBg }}
+      style={{ background: stageFxMode === "void" ? "#000000" : stageBg }}
     >
       {/* Atmospheric Layers: Album aura, technical grid, floating dust motes, 35mm film grain */}
-      <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden">
-        {palette === 'album' && (
-          <img
-            src={track.artworkUrl}
-            alt=""
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover scale-125 opacity-25 blur-3xl"
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 pointer-events-none overflow-hidden"
+      >
+        {(palette === "album" || stageFxMode === "prism") &&
+          track.artworkUrl && (
+            <img
+              src={track.artworkUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+              className={`w-full h-full object-cover scale-125 transition-all duration-700 ${
+                stageFxMode === "prism"
+                  ? "opacity-35 blur-2xl saturate-150"
+                  : "opacity-25 blur-3xl"
+              }`}
+            />
+          )}
+
+        {stageFxMode !== "void" && (
+          <canvas
+            ref={stageCanvasRef}
+            className="absolute inset-0 w-full h-full block"
           />
         )}
-
-        {variant === 'typewriter' && (
+        {variant === "typewriter" && (
           <div
             className="absolute inset-0 opacity-[0.07]"
             style={{
               backgroundImage:
-                'linear-gradient(to right, #ffffff 1px, transparent 1px), linear-gradient(to bottom, #ffffff 1px, transparent 1px)',
-              backgroundSize: '42px 42px',
+                "linear-gradient(to right, #ffffff 1px, transparent 1px), linear-gradient(to bottom, #ffffff 1px, transparent 1px)",
+              backgroundSize: "42px 42px",
             }}
           />
         )}
@@ -1008,7 +1280,7 @@ export function BigScreenLyricsStage({
           className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(ellipse at 50% 50%, transparent 45%, rgba(0,0,0,0.44) 100%)',
+              "radial-gradient(ellipse at 50% 50%, transparent 45%, rgba(0,0,0,0.44) 100%)",
           }}
         />
 
@@ -1020,16 +1292,18 @@ export function BigScreenLyricsStage({
               top: `${mote.y}%`,
               width: `${mote.size}px`,
               height: `${mote.size}px`,
-              backgroundColor: mote.id % 3 === 0 ? accent : '#FFFFFF',
-              boxShadow: `0 0 ${mote.size * 3}px ${mote.id % 3 === 0 ? accent : 'rgba(255,255,255,0.6)'}`,
-              ['--mote-opacity' as string]: mote.opacity,
-              ['--mote-dur' as string]: `${mote.dur}s`,
-              ['--mote-delay' as string]: `${mote.delay}s`,
-              ['--mote-dx' as string]: `${mote.dx}px`,
-              ['--mote-dy' as string]: `${mote.dy}px`,
-              animationPlayState: animationsEnabled ? 'running' : 'paused',
+              backgroundColor: mote.id % 3 === 0 ? accent : "#FFFFFF",
+              boxShadow: `0 0 ${mote.size * 3}px ${mote.id % 3 === 0 ? accent : "rgba(255,255,255,0.6)"}`,
+              ["--mote-opacity" as string]: mote.opacity,
+              ["--mote-dur" as string]: `${mote.dur}s`,
+              ["--mote-delay" as string]: `${mote.delay}s`,
+              ["--mote-dx" as string]: `${mote.dx}px`,
+              ["--mote-dy" as string]: `${mote.dy}px`,
+              animationPlayState: animationsEnabled ? "running" : "paused",
             };
-            return <span key={mote.id} className="sonara-dust-mote" style={style} />;
+            return (
+              <span key={mote.id} className="sonara-dust-mote" style={style} />
+            );
           })}
 
         {/* Subtle 35mm Film Grain */}
@@ -1039,7 +1313,9 @@ export function BigScreenLyricsStage({
       </div>
 
       {/* Minimal Top Bar */}
-      <header className="relative z-20 flex flex-wrap items-center justify-between gap-3 px-6 sm:px-8 py-5">
+      <header
+        className={`relative z-20 flex flex-wrap items-center justify-between gap-3 px-6 sm:px-8 py-5 transition-opacity duration-300 ${chromeFadeClass}`}
+      >
         <div className="flex items-center gap-3 min-w-0">
           <ArtworkImage
             src={track.artworkUrl}
@@ -1053,17 +1329,17 @@ export function BigScreenLyricsStage({
             </div>
             <div className="text-xs text-white/55 truncate">
               {track.artist}
-              {lyrics.status === 'synchronized'
+              {lyrics.status === "synchronized"
                 ? ` · ${lyrics.source}`
-                : lyrics.status === 'unsynchronized'
-                  ? ' · Unsynchronized'
-                  : ''}
+                : lyrics.status === "unsynchronized"
+                  ? " · Unsynchronized"
+                  : ""}
             </div>
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {lyrics.status === 'synchronized' && (
+          {lyrics.status === "synchronized" && (
             <div
               className="hidden sm:flex items-center gap-0.5 px-1.5 py-1 rounded-lg bg-black/25 backdrop-blur-md border border-white/10 text-xs"
               aria-label="Big-screen lyric sync offset"
@@ -1095,15 +1371,15 @@ export function BigScreenLyricsStage({
             </div>
           )}
 
-          {lyrics.status === 'synchronized' && (
+          {lyrics.status === "synchronized" && (
             <button
               type="button"
               onClick={() => setSyncPickerOpen((v) => !v)}
               aria-expanded={syncPickerOpen}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium backdrop-blur-md border transition-colors flex items-center gap-1.5 ${
                 syncPickerOpen
-                  ? 'bg-white text-black border-white'
-                  : 'bg-black/25 border-white/10 text-white/85 hover:bg-white/15 hover:text-white'
+                  ? "bg-white text-black border-white"
+                  : "bg-black/25 border-white/10 text-white/85 hover:bg-white/15 hover:text-white"
               }`}
             >
               <Crosshair className="w-3.5 h-3.5" />
@@ -1118,8 +1394,8 @@ export function BigScreenLyricsStage({
             data-testid="big-screen-customize-btn"
             className={`px-3.5 py-1.5 rounded-lg text-xs font-medium backdrop-blur-md border transition-colors flex items-center gap-1.5 ${
               customizeOpen
-                ? 'bg-white text-black border-white'
-                : 'bg-black/25 border-white/15 text-white hover:bg-white/15'
+                ? "bg-white text-black border-white"
+                : "bg-black/25 border-white/15 text-white hover:bg-white/15"
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -1142,7 +1418,7 @@ export function BigScreenLyricsStage({
       {/* Main Centered Big-Screen Stage */}
       <main
         className={`relative z-10 flex-1 flex items-center justify-center px-4 py-6 overflow-hidden transition-[padding] duration-300 ${
-          customizeOpen ? 'lg:pr-[368px]' : ''
+          customizeOpen ? "lg:pr-[368px]" : ""
         }`}
       >
         {loading ? (
@@ -1152,37 +1428,43 @@ export function BigScreenLyricsStage({
           </div>
         ) : displayLines.length === 0 ? (
           <div className="text-center max-w-md mx-auto">
-            <Sparkles className="w-9 h-9 mx-auto mb-3 opacity-50" style={{ color: accent }} />
+            <Sparkles
+              className="w-9 h-9 mx-auto mb-3 opacity-50"
+              style={{ color: accent }}
+            />
             <h2 className="font-display text-2xl font-semibold text-white">
               Instrumental / No Lyrics Available
             </h2>
             <p className="text-sm text-white/55 mt-2">
-              Play a vocal track or search any song in SONARA to experience Big-Screen kinetic lyrics.
+              Play a vocal track or search any song in SONARA to experience
+              Big-Screen kinetic lyrics.
             </p>
           </div>
-        ) : waitingForVocals && variant !== 'minimal' ? (
+        ) : waitingForVocals && variant !== "minimal" ? (
           renderWaitingForVocals()
         ) : (
           <>
-            {variant === 'editorial' && renderEditorialStage()}
-            {variant === 'poster' && renderPosterStage()}
-            {variant === 'neon' && renderNeonStage()}
-            {variant === 'minimal' && renderMinimalCinemaStage()}
-            {variant === 'typewriter' && renderTypewriterDeckStage()}
-            {variant === 'karaoke' && renderKaraokeStage()}
+            {variant === "editorial" && renderEditorialStage()}
+            {variant === "poster" && renderPosterStage()}
+            {variant === "neon" && renderNeonStage()}
+            {variant === "minimal" && renderMinimalCinemaStage()}
+            {variant === "typewriter" && renderTypewriterDeckStage()}
+            {variant === "karaoke" && renderKaraokeStage()}
           </>
         )}
       </main>
 
       {/* Quick Sync-to-Heard-Line Overlay */}
-      {syncPickerOpen && lyrics.status === 'synchronized' && (
+      {syncPickerOpen && lyrics.status === "synchronized" && (
         <div
           role="dialog"
           aria-label="Snap lyrics to heard line"
           className="absolute top-20 right-6 z-30 w-80 max-w-[90vw] max-h-[60vh] rounded-2xl bg-[#101116]/92 backdrop-blur-xl border border-white/15 shadow-2xl flex flex-col overflow-hidden"
         >
           <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between">
-            <span className="text-xs font-semibold text-white">Tap the line you hear now</span>
+            <span className="text-xs font-semibold text-white">
+              Tap the line you hear now
+            </span>
             <button
               type="button"
               onClick={() => setSyncPickerOpen(false)}
@@ -1203,8 +1485,8 @@ export function BigScreenLyricsStage({
                 }}
                 className={`w-full text-left px-3 py-2 rounded-lg text-xs transition-colors flex items-baseline gap-2.5 ${
                   i === resolvedIdx
-                    ? 'bg-white/15 text-white font-semibold'
-                    : 'text-white/70 hover:bg-white/10 hover:text-white'
+                    ? "bg-white/15 text-white font-semibold"
+                    : "text-white/70 hover:bg-white/10 hover:text-white"
                 }`}
               >
                 <span className="font-mono-tabular text-[10px] text-white/45 shrink-0">
@@ -1224,209 +1506,404 @@ export function BigScreenLyricsStage({
           data-testid="big-screen-customize-drawer"
           className="absolute top-18 right-6 bottom-24 z-30 w-[336px] max-w-[92vw] rounded-2xl bg-[#0E0F14]/90 backdrop-blur-2xl border border-white/15 shadow-2xl flex flex-col overflow-hidden"
         >
-          <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between shrink-0">
-            <div>
-              <h2 className="font-display text-sm font-semibold text-white">Big-Screen Style</h2>
-              <p className="text-[11px] text-white/55">Typography, mood & atmosphere</p>
+          <div className="px-4 py-3 border-b border-white/10 space-y-2.5 shrink-0">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="font-display text-sm font-semibold text-white">
+                  Big-Screen Style
+                </h2>
+                <p className="text-[11px] text-white/55">
+                  Typography, mood &amp; live stage FX
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCustomizeOpen(false)}
+                aria-label="Close customize panel"
+                className="p-1.5 rounded-lg hover:bg-white/10 text-white/70 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setCustomizeOpen(false)}
-              aria-label="Close customize panel"
-              className="p-1.5 rounded-lg hover:bg-white/10 text-white/70 hover:text-white"
-            >
-              <X className="w-4 h-4" />
-            </button>
+
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/[0.06] border border-white/10">
+              <button
+                type="button"
+                onClick={() => setDrawerTab("stage")}
+                className={`py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                  drawerTab === "stage"
+                    ? "bg-white text-black"
+                    : "text-white/70 hover:text-white"
+                }`}
+              >
+                Stage &amp; Type
+              </button>
+              <button
+                type="button"
+                onClick={() => setDrawerTab("backdrop")}
+                className={`py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                  drawerTab === "backdrop"
+                    ? "bg-white text-black"
+                    : "text-white/70 hover:text-white"
+                }`}
+              >
+                Backdrop &amp; FX
+              </button>
+            </div>
           </div>
 
           <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-4">
-            {/* 6 Visual Variants */}
-            <div>
-              <div className="text-[10px] uppercase tracking-wider text-white/55 font-medium mb-2">
-                Stage Variant
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {BIG_SCREEN_VARIANTS.map((item) => {
-                  const selected = variant === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => onUpdatePreferences({ bigScreenVariant: item.id })}
-                      aria-pressed={selected}
-                      className={`px-2.5 py-2 rounded-xl text-left border transition-all ${
-                        selected
-                          ? 'bg-white/14 text-white'
-                          : 'bg-white/[0.04] border-white/10 text-white/75 hover:bg-white/10 hover:text-white'
-                      }`}
-                      style={selected ? { borderColor: accent } : undefined}
-                    >
-                      <div className="text-xs font-semibold flex items-center justify-between gap-1">
-                        <span className="truncate">{item.label}</span>
-                        {selected && (
-                          <span
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{ backgroundColor: accent }}
-                          />
-                        )}
-                      </div>
-                      <div className="text-[10px] text-white/50 truncate mt-0.5">{item.desc}</div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            {drawerTab === "backdrop" && (
+              <div className="space-y-4">
+                <div>
+                  <div className="text-[10px] uppercase tracking-wider text-white/55 font-medium mb-2">
+                    Live Stage FX Engine
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        {
+                          id: "aurora",
+                          label: "Aurora Orbs",
+                          desc: "Orbiting stage glow",
+                        },
+                        {
+                          id: "laser",
+                          label: "Concert Beams",
+                          desc: "Sweeping spotlights",
+                        },
+                        {
+                          id: "prism",
+                          label: "Album Prism",
+                          desc: "Vivid blurred cover",
+                        },
+                        {
+                          id: "synesthesia",
+                          label: "Synesthesia",
+                          desc: "Lyric-reactive mood",
+                        },
+                        {
+                          id: "void",
+                          label: "AMOLED Void",
+                          desc: "Pure pitch black",
+                        },
+                      ] as const
+                    ).map((fx) => (
+                      <button
+                        key={fx.id}
+                        type="button"
+                        onClick={() => setStageFxMode(fx.id)}
+                        className={`px-2.5 py-2 rounded-xl text-left border transition-all ${
+                          stageFxMode === fx.id
+                            ? "bg-white/14 text-white"
+                            : "bg-white/[0.04] border-white/10 text-white/75 hover:bg-white/10 hover:text-white"
+                        }`}
+                        style={
+                          stageFxMode === fx.id
+                            ? { borderColor: accent }
+                            : undefined
+                        }
+                      >
+                        <div className="text-xs font-semibold">{fx.label}</div>
+                        <div className="text-[10px] text-white/50 truncate mt-0.5">
+                          {fx.desc}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-            {/* 6 Mood Palettes */}
-            <div>
-              <div className="text-[10px] uppercase tracking-wider text-white/55 font-medium mb-2">
-                Stage Backdrop Mood
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {STAGE_PALETTES.map((p) => {
-                  const selected = palette === p.id;
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => handleSelectPalette(p)}
-                      aria-pressed={selected}
-                      className={`px-2.5 py-1.5 rounded-xl border text-left flex items-center gap-2 transition-all ${
-                        selected
-                          ? 'bg-white/14 border-white/50 text-white'
-                          : 'bg-white/[0.04] border-white/10 text-white/75 hover:bg-white/10'
-                      }`}
-                    >
-                      <span
-                        className="w-4 h-4 rounded-full shrink-0 border border-white/25"
-                        style={{ background: p.swatch }}
-                      />
-                      <span className="text-xs font-medium truncate">{p.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Hero Glow / Accent Swatches + Custom Color */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[11px] uppercase tracking-wider text-white/55 font-medium">
-                  Hero Highlight Glow
-                </span>
-                <span className="font-mono-tabular text-[11px] text-white/60 uppercase">
-                  {accent}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                {ACCENT_SWATCHES.map((s) => (
-                  <button
-                    key={s.hex}
-                    type="button"
-                    onClick={() => onUpdatePreferences({ bigScreenAccent: s.hex })}
-                    aria-label={`Set hero highlight to ${s.name}`}
-                    title={s.name}
-                    className={`w-7 h-7 rounded-full border-2 transition-transform ${
-                      accent.toLowerCase() === s.hex.toLowerCase()
-                        ? 'border-white scale-110'
-                        : 'border-white/25 hover:scale-105'
-                    }`}
-                    style={{ backgroundColor: s.hex }}
-                  />
-                ))}
-                <label
-                  title="Pick custom accent color"
-                  className="w-7 h-7 rounded-full border border-dashed border-white/40 flex items-center justify-center cursor-pointer hover:border-white text-[10px] text-white/75 overflow-hidden relative"
-                >
-                  <span>+</span>
+                <div>
+                  <div className="flex items-center justify-between text-xs mb-1.5">
+                    <span className="text-white/75 font-medium">
+                      Stage Glow Intensity
+                    </span>
+                    <span className="font-mono-tabular text-white/60">
+                      {Math.round(glowIntensity * 100)}%
+                    </span>
+                  </div>
                   <input
-                    type="color"
-                    value={accent}
-                    onChange={(e) => onUpdatePreferences({ bigScreenAccent: e.target.value })}
-                    aria-label="Custom big-screen highlight color"
-                    className="absolute inset-0 opacity-0 cursor-pointer"
+                    type="range"
+                    min={0.3}
+                    max={1.6}
+                    step={0.05}
+                    value={glowIntensity}
+                    onChange={(e) => setGlowIntensity(Number(e.target.value))}
+                    className="sonara-range w-full"
                   />
-                </label>
-              </div>
-            </div>
+                </div>
 
-            {/* Typography Scale */}
-            <div>
-              <div className="flex items-center justify-between text-xs mb-1.5">
-                <label htmlFor="big-screen-scale" className="text-white/75 font-medium">
-                  Typography Scale
-                </label>
-                <span className="font-mono-tabular text-white/60">{scale.toFixed(2)}×</span>
-              </div>
-              <input
-                id="big-screen-scale"
-                type="range"
-                min={0.75}
-                max={1.35}
-                step={0.05}
-                value={scale}
-                onChange={(e) => onUpdatePreferences({ bigScreenScale: Number(e.target.value) })}
-                className="sonara-range w-full"
-              />
-            </div>
-
-            {/* Atmosphere & Motion Switches */}
-            <div className="space-y-2 pt-1 border-t border-white/10">
-              <div className="text-[10px] uppercase tracking-wider text-white/55 font-medium">
-                Motion & Atmosphere
-              </div>
-
-              {(
-                [
-                  {
-                    key: 'bigScreenWordPop',
-                    label: 'Pop Up When Spoken',
-                    value: wordPopEnabled,
-                  },
-                  {
-                    key: 'bigScreenGrain',
-                    label: '35mm Film Grain',
-                    value: grainEnabled,
-                  },
-                  {
-                    key: 'bigScreenParticles',
-                    label: 'Floating Dust Motes',
-                    value: particlesEnabled,
-                  },
-                  {
-                    key: 'bigScreenShowNextLine',
-                    label: 'Show Next Line Cue',
-                    value: showNextLine,
-                  },
-                ] as const
-              ).map((toggle) => (
-                <button
-                  key={toggle.key}
-                  type="button"
-                  role="switch"
-                  aria-checked={toggle.value}
-                  onClick={() => onUpdatePreferences({ [toggle.key]: !toggle.value })}
-                  className="w-full flex items-center justify-between py-1.5 text-xs text-white/85 hover:text-white"
-                >
-                  <span>{toggle.label}</span>
-                  <span
-                    className="w-9 h-5 rounded-full p-0.5 transition-colors flex items-center"
-                    style={{
-                      backgroundColor: toggle.value ? accent : 'rgba(255,255,255,0.16)',
-                      justifyContent: toggle.value ? 'flex-end' : 'flex-start',
-                    }}
+                <div className="space-y-2 pt-1 border-t border-white/10">
+                  <div className="text-[10px] uppercase tracking-wider text-white/55 font-medium">
+                    Stage Elements
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={showSpectrumFloor}
+                    onClick={() => setShowSpectrumFloor((v) => !v)}
+                    className="w-full flex items-center justify-between py-1.5 text-xs text-white/85 hover:text-white"
                   >
-                    <span className="w-4 h-4 rounded-full bg-white shadow" />
-                  </span>
-                </button>
-              ))}
-            </div>
+                    <span>Beat Spectrum Floor</span>
+                    <span
+                      className="w-9 h-5 rounded-full p-0.5 transition-colors flex items-center"
+                      style={{
+                        backgroundColor: showSpectrumFloor
+                          ? accent
+                          : "rgba(255,255,255,0.16)",
+                        justifyContent: showSpectrumFloor
+                          ? "flex-end"
+                          : "flex-start",
+                      }}
+                    >
+                      <span className="w-4 h-4 rounded-full bg-white shadow" />
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={autoHideHud}
+                    onClick={() => setAutoHideHud((v) => !v)}
+                    className="w-full flex items-center justify-between py-1.5 text-xs text-white/85 hover:text-white"
+                  >
+                    <span>Auto-Hide Bars When Idle</span>
+                    <span
+                      className="w-9 h-5 rounded-full p-0.5 transition-colors flex items-center"
+                      style={{
+                        backgroundColor: autoHideHud
+                          ? accent
+                          : "rgba(255,255,255,0.16)",
+                        justifyContent: autoHideHud ? "flex-end" : "flex-start",
+                      }}
+                    >
+                      <span className="w-4 h-4 rounded-full bg-white shadow" />
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {drawerTab === "stage" && (
+              <>
+                {/* 6 Visual Variants */}
+                <div>
+                  <div className="text-[10px] uppercase tracking-wider text-white/55 font-medium mb-2">
+                    Stage Variant
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {BIG_SCREEN_VARIANTS.map((item) => {
+                      const selected = variant === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() =>
+                            onUpdatePreferences({ bigScreenVariant: item.id })
+                          }
+                          aria-pressed={selected}
+                          className={`px-2.5 py-2 rounded-xl text-left border transition-all ${
+                            selected
+                              ? "bg-white/14 text-white"
+                              : "bg-white/[0.04] border-white/10 text-white/75 hover:bg-white/10 hover:text-white"
+                          }`}
+                          style={selected ? { borderColor: accent } : undefined}
+                        >
+                          <div className="text-xs font-semibold flex items-center justify-between gap-1">
+                            <span className="truncate">{item.label}</span>
+                            {selected && (
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: accent }}
+                              />
+                            )}
+                          </div>
+                          <div className="text-[10px] text-white/50 truncate mt-0.5">
+                            {item.desc}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 6 Mood Palettes */}
+                <div>
+                  <div className="text-[10px] uppercase tracking-wider text-white/55 font-medium mb-2">
+                    Stage Backdrop Mood
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {STAGE_PALETTES.map((p) => {
+                      const selected = palette === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => handleSelectPalette(p)}
+                          aria-pressed={selected}
+                          className={`px-2.5 py-1.5 rounded-xl border text-left flex items-center gap-2 transition-all ${
+                            selected
+                              ? "bg-white/14 border-white/50 text-white"
+                              : "bg-white/[0.04] border-white/10 text-white/75 hover:bg-white/10"
+                          }`}
+                        >
+                          <span
+                            className="w-4 h-4 rounded-full shrink-0 border border-white/25"
+                            style={{ background: p.swatch }}
+                          />
+                          <span className="text-xs font-medium truncate">
+                            {p.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Hero Glow / Accent Swatches + Custom Color */}
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[11px] uppercase tracking-wider text-white/55 font-medium">
+                      Hero Highlight Glow
+                    </span>
+                    <span className="font-mono-tabular text-[11px] text-white/60 uppercase">
+                      {accent}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {ACCENT_SWATCHES.map((s) => (
+                      <button
+                        key={s.hex}
+                        type="button"
+                        onClick={() =>
+                          onUpdatePreferences({ bigScreenAccent: s.hex })
+                        }
+                        aria-label={`Set hero highlight to ${s.name}`}
+                        title={s.name}
+                        className={`w-7 h-7 rounded-full border-2 transition-transform ${
+                          accent.toLowerCase() === s.hex.toLowerCase()
+                            ? "border-white scale-110"
+                            : "border-white/25 hover:scale-105"
+                        }`}
+                        style={{ backgroundColor: s.hex }}
+                      />
+                    ))}
+                    <label
+                      title="Pick custom accent color"
+                      className="w-7 h-7 rounded-full border border-dashed border-white/40 flex items-center justify-center cursor-pointer hover:border-white text-[10px] text-white/75 overflow-hidden relative"
+                    >
+                      <span>+</span>
+                      <input
+                        type="color"
+                        value={accent}
+                        onChange={(e) =>
+                          onUpdatePreferences({
+                            bigScreenAccent: e.target.value,
+                          })
+                        }
+                        aria-label="Custom big-screen highlight color"
+                        className="absolute inset-0 opacity-0 cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* Typography Scale */}
+                <div>
+                  <div className="flex items-center justify-between text-xs mb-1.5">
+                    <label
+                      htmlFor="big-screen-scale"
+                      className="text-white/75 font-medium"
+                    >
+                      Typography Scale
+                    </label>
+                    <span className="font-mono-tabular text-white/60">
+                      {scale.toFixed(2)}×
+                    </span>
+                  </div>
+                  <input
+                    id="big-screen-scale"
+                    type="range"
+                    min={0.75}
+                    max={1.35}
+                    step={0.05}
+                    value={scale}
+                    onChange={(e) =>
+                      onUpdatePreferences({
+                        bigScreenScale: Number(e.target.value),
+                      })
+                    }
+                    className="sonara-range w-full"
+                  />
+                </div>
+
+                {/* Atmosphere & Motion Switches */}
+                <div className="space-y-2 pt-1 border-t border-white/10">
+                  <div className="text-[10px] uppercase tracking-wider text-white/55 font-medium">
+                    Motion & Atmosphere
+                  </div>
+
+                  {(
+                    [
+                      {
+                        key: "bigScreenWordPop",
+                        label: "Pop Up When Spoken",
+                        value: wordPopEnabled,
+                      },
+                      {
+                        key: "bigScreenGrain",
+                        label: "35mm Film Grain",
+                        value: grainEnabled,
+                      },
+                      {
+                        key: "bigScreenParticles",
+                        label: "Floating Dust Motes",
+                        value: particlesEnabled,
+                      },
+                      {
+                        key: "bigScreenShowNextLine",
+                        label: "Show Next Line Cue",
+                        value: showNextLine,
+                      },
+                    ] as const
+                  ).map((toggle) => (
+                    <button
+                      key={toggle.key}
+                      type="button"
+                      role="switch"
+                      aria-checked={toggle.value}
+                      onClick={() =>
+                        onUpdatePreferences({ [toggle.key]: !toggle.value })
+                      }
+                      className="w-full flex items-center justify-between py-1.5 text-xs text-white/85 hover:text-white"
+                    >
+                      <span>{toggle.label}</span>
+                      <span
+                        className="w-9 h-5 rounded-full p-0.5 transition-colors flex items-center"
+                        style={{
+                          backgroundColor: toggle.value
+                            ? accent
+                            : "rgba(255,255,255,0.16)",
+                          justifyContent: toggle.value
+                            ? "flex-end"
+                            : "flex-start",
+                        }}
+                      >
+                        <span className="w-4 h-4 rounded-full bg-white shadow" />
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </aside>
       )}
 
       {/* Slim Bottom Stage Dock: Quick Variant Switcher + Live Seek & Transport */}
-      <footer className="relative z-20 px-6 sm:px-8 pb-5 pt-2">
+      <footer
+        className={`relative z-20 px-6 sm:px-8 pb-5 pt-2 transition-opacity duration-300 ${chromeFadeClass}`}
+      >
         <div className="max-w-5xl mx-auto space-y-3">
           {/* Interactive Progress Scrubber */}
           <div className="flex items-center gap-3">
@@ -1471,11 +1948,13 @@ export function BigScreenLyricsStage({
                     type="button"
                     role="tab"
                     aria-selected={selected}
-                    onClick={() => onUpdatePreferences({ bigScreenVariant: item.id })}
+                    onClick={() =>
+                      onUpdatePreferences({ bigScreenVariant: item.id })
+                    }
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
                       selected
-                        ? 'text-black shadow-sm'
-                        : 'text-white/65 hover:text-white hover:bg-white/10'
+                        ? "text-black shadow-sm"
+                        : "text-white/65 hover:text-white hover:bg-white/10"
                     }`}
                     style={
                       selected
@@ -1494,31 +1973,34 @@ export function BigScreenLyricsStage({
 
             {/* Playback & Manual Line Controls */}
             <div className="flex items-center gap-2">
-              {lyrics.status === 'unsynchronized' && displayLines.length > 1 && (
-                <div className="flex items-center gap-1 mr-1 px-1.5 py-1 rounded-lg bg-black/25 border border-white/10">
-                  <button
-                    type="button"
-                    onClick={() => setPlainLineIdx((i) => Math.max(0, i - 1))}
-                    aria-label="Previous lyric line"
-                    className="p-1 rounded hover:bg-white/15 text-white/80"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                  </button>
-                  <span className="font-mono-tabular text-[11px] text-white/70 px-1">
-                    {resolvedIdx + 1}/{displayLines.length}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPlainLineIdx((i) => Math.min(displayLines.length - 1, i + 1))
-                    }
-                    aria-label="Next lyric line"
-                    className="p-1 rounded hover:bg-white/15 text-white/80"
-                  >
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
+              {lyrics.status === "unsynchronized" &&
+                displayLines.length > 1 && (
+                  <div className="flex items-center gap-1 mr-1 px-1.5 py-1 rounded-lg bg-black/25 border border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => setPlainLineIdx((i) => Math.max(0, i - 1))}
+                      aria-label="Previous lyric line"
+                      className="p-1 rounded hover:bg-white/15 text-white/80"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="font-mono-tabular text-[11px] text-white/70 px-1">
+                      {resolvedIdx + 1}/{displayLines.length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPlainLineIdx((i) =>
+                          Math.min(displayLines.length - 1, i + 1),
+                        )
+                      }
+                      aria-label="Next lyric line"
+                      className="p-1 rounded hover:bg-white/15 text-white/80"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
 
               <button
                 type="button"
@@ -1531,7 +2013,7 @@ export function BigScreenLyricsStage({
               <button
                 type="button"
                 onClick={onTogglePlay}
-                aria-label={isPlaying ? 'Pause' : 'Play'}
+                aria-label={isPlaying ? "Pause" : "Play"}
                 className="w-10 h-10 rounded-full flex items-center justify-center shadow-lg transition-transform hover:scale-105"
                 style={{
                   backgroundColor: accent,
@@ -1559,5 +2041,7 @@ export function BigScreenLyricsStage({
     </div>
   );
 
-  return typeof document !== 'undefined' ? createPortal(stageContent, document.body) : stageContent;
+  return typeof document !== "undefined"
+    ? createPortal(stageContent, document.body)
+    : stageContent;
 }

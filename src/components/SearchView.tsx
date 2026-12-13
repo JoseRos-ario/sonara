@@ -17,11 +17,6 @@ import {
   fetchSpotifyArtistTopTracks,
   searchSpotifyCatalog,
 } from '../lib/spotifyClient';
-import {
-  fetchAppleMusicAlbumTracks,
-  fetchAppleMusicArtistTopTracks,
-  searchAppleMusicCatalog,
-} from '../lib/appleMusicClient';
 import { ArtworkImage } from './ArtworkImage';
 
 interface SearchViewProps {
@@ -33,7 +28,6 @@ interface SearchViewProps {
   artworkShape: ArtworkShape;
   spotifyConfigured: boolean;
   spotifyConnected: boolean;
-  appleConnected?: boolean;
   onOpenSpotifyConnect: () => void;
   onPlayTrack: (track: Track) => void;
   onAddToQueue: (track: Track) => void;
@@ -60,7 +54,6 @@ export function SearchView({
   artworkShape,
   spotifyConfigured,
   spotifyConnected,
-  appleConnected = false,
   onOpenSpotifyConnect,
   onPlayTrack,
   onAddToQueue,
@@ -69,7 +62,6 @@ export function SearchView({
   onOpenContextMenu,
 }: SearchViewProps) {
   const [query, setQuery] = useState('');
-  const [catalogSource, setCatalogSource] = useState<'all' | 'apple' | 'spotify'>('all');
   const [tab, setTab] = useState<'all' | 'tracks' | 'albums' | 'artists' | 'playlists'>('all');
 
   const [spotifyTracks, setSpotifyTracks] = useState<Track[]>([]);
@@ -78,17 +70,12 @@ export function SearchView({
   const [spotifyPlaylists, setSpotifyPlaylists] = useState<Playlist[]>([]);
   const [totalSpotifyTracks, setTotalSpotifyTracks] = useState(0);
 
-  const [appleTracks, setAppleTracks] = useState<Track[]>([]);
-  const [appleAlbums, setAppleAlbums] = useState<Album[]>([]);
-  const [appleArtists, setAppleArtists] = useState<Artist[]>([]);
-
   const [searchingCatalog, setSearchingCatalog] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
 
   const [drilldown, setDrilldown] = useState<{
     kind: 'album' | 'artist';
-    provider: 'spotify' | 'apple';
     title: string;
     subtitle: string;
     artworkUrl: string;
@@ -107,9 +94,12 @@ export function SearchView({
       setSpotifyArtists([]);
       setSpotifyPlaylists([]);
       setTotalSpotifyTracks(0);
-      setAppleTracks([]);
-      setAppleAlbums([]);
-      setAppleArtists([]);
+      setSearchError(null);
+      setSearchingCatalog(false);
+      return;
+    }
+
+    if (!canQuerySpotify) {
       setSearchError(null);
       setSearchingCatalog(false);
       return;
@@ -119,54 +109,20 @@ export function SearchView({
     setSearchingCatalog(true);
     setSearchError(null);
 
-    const shouldQuerySpotify =
-      canQuerySpotify && (catalogSource === 'all' || catalogSource === 'spotify');
-    const shouldQueryApple = catalogSource === 'all' || catalogSource === 'apple';
-
-    const [spRes, amRes] = await Promise.all([
-      shouldQuerySpotify
-        ? searchSpotifyCatalog(trimmed, {
-            limit: 10,
-            offset: 0,
-            types: 'track,album,artist,playlist',
-          })
-        : Promise.resolve(null),
-      shouldQueryApple
-        ? searchAppleMusicCatalog(trimmed, { limit: 12 })
-        : Promise.resolve(null),
-    ]);
+    const spRes = await searchSpotifyCatalog(trimmed, {
+      limit: 12,
+      offset: 0,
+      types: 'track,album,artist,playlist',
+    });
 
     if (seq !== searchSeqRef.current) return;
 
-    if (spRes) {
-      setSpotifyTracks(spRes.tracks);
-      setSpotifyAlbums(spRes.albums);
-      setSpotifyArtists(spRes.artists);
-      setSpotifyPlaylists(spRes.playlists);
-      setTotalSpotifyTracks(spRes.totalTracks);
-    } else {
-      setSpotifyTracks([]);
-      setSpotifyAlbums([]);
-      setSpotifyArtists([]);
-      setSpotifyPlaylists([]);
-      setTotalSpotifyTracks(0);
-    }
-
-    if (amRes) {
-      setAppleTracks(amRes.tracks);
-      setAppleAlbums(amRes.albums);
-      setAppleArtists(amRes.artists);
-    } else {
-      setAppleTracks([]);
-      setAppleAlbums([]);
-      setAppleArtists([]);
-    }
-
-    const combinedErr =
-      (catalogSource === 'spotify' ? spRes?.error : null) ||
-      (catalogSource === 'apple' ? amRes?.error : null) ||
-      (spRes?.error && amRes?.error ? spRes.error : null);
-    setSearchError(combinedErr || null);
+    setSpotifyTracks(spRes.tracks);
+    setSpotifyAlbums(spRes.albums);
+    setSpotifyArtists(spRes.artists);
+    setSpotifyPlaylists(spRes.playlists);
+    setTotalSpotifyTracks(spRes.totalTracks);
+    setSearchError(spRes.error || null);
     setSearchingCatalog(false);
   };
 
@@ -177,9 +133,6 @@ export function SearchView({
       setSpotifyArtists([]);
       setSpotifyPlaylists([]);
       setTotalSpotifyTracks(0);
-      setAppleTracks([]);
-      setAppleAlbums([]);
-      setAppleArtists([]);
       setSearchError(null);
       setSearchingCatalog(false);
       return;
@@ -189,14 +142,14 @@ export function SearchView({
     }, 300);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, catalogSource, canQuerySpotify]);
+  }, [query, canQuerySpotify]);
 
   const handleLoadMoreTracks = async () => {
     if (!canQuerySpotify || loadingMore || query.trim().length < 2) return;
     setLoadingMore(true);
     const res = await searchSpotifyCatalog(query.trim(), {
       types: 'track',
-      limit: 10,
+      limit: 12,
       offset: spotifyTracks.length,
     });
     if (!res.error && res.tracks.length > 0) {
@@ -215,20 +168,16 @@ export function SearchView({
   };
 
   const handleOpenAlbum = async (album: Album) => {
-    if (album.source === 'spotify' || album.source === 'apple') {
+    if (album.source === 'spotify') {
       setDrilldown({
         kind: 'album',
-        provider: album.source,
         title: album.title,
         subtitle: `${album.artist} · ${album.year}`,
         artworkUrl: album.artworkUrl,
         loading: true,
         tracks: [],
       });
-      const fetched =
-        album.source === 'apple'
-          ? await fetchAppleMusicAlbumTracks(album.id)
-          : await fetchSpotifyAlbumTracks(album.id);
+      const fetched = await fetchSpotifyAlbumTracks(album.id);
       setDrilldown((prev) => (prev ? { ...prev, loading: false, tracks: fetched } : null));
       return;
     }
@@ -237,20 +186,16 @@ export function SearchView({
   };
 
   const handleOpenArtist = async (artist: Artist) => {
-    if (artist.source === 'spotify' || artist.source === 'apple') {
+    if (artist.source === 'spotify') {
       setDrilldown({
         kind: 'artist',
-        provider: artist.source,
         title: artist.name,
         subtitle: `${artist.genre} · ${artist.monthlyListeners}`,
         artworkUrl: artist.artworkUrl,
         loading: true,
         tracks: [],
       });
-      const fetched =
-        artist.source === 'apple'
-          ? await fetchAppleMusicArtistTopTracks(artist.id)
-          : await fetchSpotifyArtistTopTracks(artist.id);
+      const fetched = await fetchSpotifyArtistTopTracks(artist.id);
       setDrilldown((prev) => (prev ? { ...prev, loading: false, tracks: fetched } : null));
       return;
     }
@@ -259,73 +204,43 @@ export function SearchView({
   };
 
   const q = query.trim().toLowerCase();
-  const localTracks =
-    catalogSource === 'all' ? filterAndSortTracks(tracks, { query }) : [];
+  const localTracks = filterAndSortTracks(tracks, { query });
   const seenTrackIds = new Set<string>();
-  const combinedRemoteTracks =
-    catalogSource === 'apple'
-      ? appleTracks
-      : catalogSource === 'spotify'
-        ? spotifyTracks
-        : [...appleTracks, ...spotifyTracks];
-  const matchedTracks = [...combinedRemoteTracks, ...localTracks].filter((t) => {
+  const matchedTracks = [...spotifyTracks, ...localTracks].filter((t) => {
     if (seenTrackIds.has(t.id)) return false;
     seenTrackIds.add(t.id);
     return true;
   });
 
-  const localAlbums =
-    catalogSource === 'all'
-      ? albums.filter(
-          (a) =>
-            !q ||
-            a.title.toLowerCase().includes(q) ||
-            a.artist.toLowerCase().includes(q) ||
-            a.genre.toLowerCase().includes(q),
-        )
-      : [];
+  const localAlbums = albums.filter(
+    (a) =>
+      !q ||
+      a.title.toLowerCase().includes(q) ||
+      a.artist.toLowerCase().includes(q) ||
+      a.genre.toLowerCase().includes(q),
+  );
   const seenAlbumIds = new Set<string>();
-  const combinedRemoteAlbums =
-    catalogSource === 'apple'
-      ? appleAlbums
-      : catalogSource === 'spotify'
-        ? spotifyAlbums
-        : [...appleAlbums, ...spotifyAlbums];
-  const matchedAlbums = [...combinedRemoteAlbums, ...localAlbums].filter((a) => {
+  const matchedAlbums = [...spotifyAlbums, ...localAlbums].filter((a) => {
     if (seenAlbumIds.has(a.id)) return false;
     seenAlbumIds.add(a.id);
     return true;
   });
 
-  const localArtists =
-    catalogSource === 'all'
-      ? artists.filter(
-          (a) => !q || a.name.toLowerCase().includes(q) || a.genre.toLowerCase().includes(q),
-        )
-      : [];
+  const localArtists = artists.filter(
+    (a) => !q || a.name.toLowerCase().includes(q) || a.genre.toLowerCase().includes(q),
+  );
   const seenArtistIds = new Set<string>();
-  const combinedRemoteArtists =
-    catalogSource === 'apple'
-      ? appleArtists
-      : catalogSource === 'spotify'
-        ? spotifyArtists
-        : [...appleArtists, ...spotifyArtists];
-  const matchedArtists = [...combinedRemoteArtists, ...localArtists].filter((a) => {
+  const matchedArtists = [...spotifyArtists, ...localArtists].filter((a) => {
     if (seenArtistIds.has(a.id)) return false;
     seenArtistIds.add(a.id);
     return true;
   });
 
-  const localPlaylists = playlists.filter((p) => {
-    if (catalogSource === 'apple' && p.source !== 'apple') return false;
-    if (catalogSource === 'spotify' && p.source !== 'spotify') return false;
-    return !q || p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q);
-  });
+  const localPlaylists = playlists.filter(
+    (p) => !q || p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q),
+  );
   const seenPlaylistIds = new Set<string>();
-  const matchedPlaylists = [
-    ...(catalogSource === 'apple' ? [] : spotifyPlaylists),
-    ...localPlaylists,
-  ].filter((p) => {
+  const matchedPlaylists = [...spotifyPlaylists, ...localPlaylists].filter((p) => {
     if (seenPlaylistIds.has(p.id)) return false;
     seenPlaylistIds.add(p.id);
     return true;
@@ -333,7 +248,6 @@ export function SearchView({
 
   const hasMoreSpotifyTracks =
     canQuerySpotify &&
-    catalogSource !== 'apple' &&
     q.length >= 2 &&
     spotifyTracks.length > 0 &&
     spotifyTracks.length < totalSpotifyTracks;
@@ -345,58 +259,19 @@ export function SearchView({
           <div>
             <h1 className="font-display text-3xl font-semibold tracking-tight">Search</h1>
             <p className="text-sm text-[var(--sonara-text-muted)] mt-1">
-              {canQuerySpotify
-                ? 'Search across Apple Music and Spotify catalogs in one studio.'
-                : 'Search millions of songs, albums, and artists across the live Apple Music catalog.'}
+              Search songs, albums, artists, and playlists across your Spotify catalog and library.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Catalog Source Switcher */}
-            <div
-              role="tablist"
-              aria-label="Music catalog source"
-              data-testid="search-catalog-switcher"
-              className="inline-flex p-0.5 rounded-lg bg-[var(--sonara-surface)] border border-[var(--sonara-border)]"
+          {!spotifyConnected && (
+            <button
+              type="button"
+              onClick={onOpenSpotifyConnect}
+              className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-[var(--sonara-border)] bg-[var(--sonara-surface)] hover:bg-[var(--sonara-surface-elevated)] text-[var(--sonara-text)] transition-colors whitespace-nowrap"
             >
-              {(
-                [
-                  { id: 'all', label: 'All Catalogs' },
-                  { id: 'apple', label: 'Apple Music' },
-                  ...(canQuerySpotify ? [{ id: 'spotify', label: 'Spotify' }] : []),
-                ] as const
-              ).map((src) => (
-                <button
-                  key={src.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={catalogSource === src.id}
-                  onClick={() => setCatalogSource(src.id)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-                    catalogSource === src.id
-                      ? src.id === 'apple'
-                        ? 'bg-[#FA243C] text-white'
-                        : src.id === 'spotify'
-                          ? 'bg-[#1DB954] text-black'
-                          : 'bg-[var(--sonara-accent)] text-[var(--sonara-accent-contrast)]'
-                      : 'text-[var(--sonara-text-muted)] hover:text-[var(--sonara-text)]'
-                  }`}
-                >
-                  {src.label}
-                </button>
-              ))}
-            </div>
-
-            {!spotifyConnected && !appleConnected && (
-              <button
-                type="button"
-                onClick={onOpenSpotifyConnect}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-[var(--sonara-border)] bg-[var(--sonara-surface)] hover:bg-[var(--sonara-surface-elevated)] text-[var(--sonara-text)] transition-colors whitespace-nowrap"
-              >
-                Connect Spotify / Apple Music
-              </button>
-            )}
-          </div>
+              Connect Spotify
+            </button>
+          )}
         </div>
 
         <form
@@ -412,13 +287,7 @@ export function SearchView({
             role="searchbox"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={
-              catalogSource === 'apple'
-                ? 'Search any song, artist, or album on Apple Music...'
-                : catalogSource === 'spotify'
-                  ? 'Search any song, artist, album, or playlist on Spotify...'
-                  : 'Search any song, artist, or album across Apple Music & Spotify...'
-            }
+            placeholder="Search any song, artist, album, or playlist on Spotify..."
             aria-label="Search music catalog"
             className="w-full pl-11 pr-10 py-3 rounded-xl border border-[var(--sonara-border)] bg-[var(--sonara-surface)] text-sm text-[var(--sonara-text)] placeholder:text-[var(--sonara-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--sonara-accent)]"
           />
@@ -482,13 +351,7 @@ export function SearchView({
           {searchingCatalog && (
             <span className="inline-flex items-center gap-1.5 text-xs text-[var(--sonara-text-muted)] ml-2">
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>
-                {catalogSource === 'apple'
-                  ? 'Searching Apple Music...'
-                  : catalogSource === 'spotify'
-                    ? 'Searching Spotify...'
-                    : 'Searching catalogs...'}
-              </span>
+              <span>Searching Spotify...</span>
             </span>
           )}
         </div>
@@ -519,8 +382,7 @@ export function SearchView({
                     <UserRound className="w-3.5 h-3.5" />
                   )}
                   <span>
-                    {drilldown.provider === 'apple' ? 'Apple Music ' : 'Spotify '}
-                    {drilldown.kind === 'album' ? 'Album Tracklist' : 'Artist Top Tracks'}
+                    Spotify {drilldown.kind === 'album' ? 'Album Tracklist' : 'Artist Top Tracks'}
                   </span>
                 </div>
                 <h2 className="font-display text-xl font-semibold truncate">{drilldown.title}</h2>
@@ -542,9 +404,7 @@ export function SearchView({
           {drilldown.loading ? (
             <div className="p-8 flex items-center justify-center gap-2 text-xs text-[var(--sonara-text-muted)]">
               <Loader2 className="w-4 h-4 animate-spin" />
-              <span>
-                Loading tracks from {drilldown.provider === 'apple' ? 'Apple Music' : 'Spotify'}...
-              </span>
+              <span>Loading tracks from Spotify...</span>
             </div>
           ) : drilldown.tracks.length === 0 ? (
             <div className="p-8 text-center text-xs text-[var(--sonara-text-muted)]">
@@ -655,17 +515,11 @@ export function SearchView({
                         <div className="text-sm font-medium truncate">{trk.title}</div>
                         <div className="text-xs text-[var(--sonara-text-muted)] truncate">
                           {trk.artist} · {trk.album} ·{' '}
-                          {trk.source === 'apple'
-                            ? appleConnected
-                              ? 'Apple Music'
-                              : trk.previewUrl
-                                ? 'Apple Music · Preview'
-                                : 'Apple Music'
-                            : trk.source === 'spotify'
-                              ? trk.previewUrl
-                                ? 'Spotify · 30s Preview'
-                                : 'Spotify'
-                              : trk.genre}
+                          {trk.source === 'spotify'
+                            ? trk.previewUrl
+                              ? 'Spotify · 30s Preview'
+                              : 'Spotify'
+                            : trk.genre}
                         </div>
                       </button>
                       <button

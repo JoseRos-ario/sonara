@@ -12,7 +12,6 @@ import {
   X,
 } from 'lucide-react';
 import type {
-  AppleMusicAuthStatus,
   NavSection,
   Playlist,
   SidebarPosition,
@@ -24,9 +23,7 @@ interface SidebarProps {
   onSelect: (section: NavSection) => void;
   position: SidebarPosition;
   spotifyStatus: SpotifyAuthStatus;
-  appleStatus: AppleMusicAuthStatus;
   spotifyPlaylists?: Playlist[];
-  applePlaylists?: Playlist[];
   selectedPlaylistId?: string | null;
   onOpenPlaylist?: (playlistId: string) => void;
   onOpenConnect: () => void;
@@ -52,9 +49,7 @@ export function Sidebar({
   onSelect,
   position,
   spotifyStatus,
-  appleStatus,
   spotifyPlaylists = [],
-  applePlaylists = [],
   selectedPlaylistId,
   onOpenPlaylist,
   onOpenConnect,
@@ -63,23 +58,12 @@ export function Sidebar({
 }: SidebarProps) {
   const isCompact = position === 'compact';
   const groups: ('Listen' | 'Experience' | 'Personal')[] = ['Listen', 'Experience', 'Personal'];
-  const anyConnected = spotifyStatus.connected || appleStatus.connected;
-  const connectedSummary =
-    spotifyStatus.connected && appleStatus.connected
-      ? 'Spotify & Apple Music'
-      : spotifyStatus.connected
-        ? spotifyStatus.profile?.displayName || 'Spotify Connected'
-        : appleStatus.connected
-          ? 'Apple Music Connected'
-          : 'Connect Music';
-  const connectedSub =
-    spotifyStatus.connected && appleStatus.connected
-      ? 'Both accounts synced'
-      : spotifyStatus.connected
-        ? 'Spotify active · Add Apple Music'
-        : appleStatus.connected
-          ? 'Apple Music active · Add Spotify'
-          : 'Spotify & Apple Music';
+  const connectedSummary = spotifyStatus.connected
+    ? spotifyStatus.profile?.displayName || 'Spotify Connected'
+    : 'Connect Music';
+  const connectedSub = spotifyStatus.connected
+    ? 'Spotify account synced'
+    : 'Connect Spotify';
 
   const renderContent = (compact: boolean) => (
     <div className="flex flex-col h-full">
@@ -200,38 +184,6 @@ export function Sidebar({
             </ul>
           </div>
         )}
-        {!compact && applePlaylists.length > 0 && onOpenPlaylist && (
-          <div>
-            <div className="px-3 mb-1.5 flex items-center justify-between text-[11px] font-medium text-[var(--sonara-text-muted)]">
-              <span>Apple Music Playlists</span>
-              <span className="font-mono-tabular">{applePlaylists.length}</span>
-            </div>
-            <ul className="space-y-0.5">
-              {applePlaylists.slice(0, 8).map((pl) => {
-                const isSelected = activeSection === 'playlists' && selectedPlaylistId === pl.id;
-                return (
-                  <li key={pl.id}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onOpenPlaylist(pl.id);
-                        onCloseMobile();
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors text-left ${
-                        isSelected
-                          ? 'bg-[var(--sonara-surface-elevated)] text-[var(--sonara-text)]'
-                          : 'text-[var(--sonara-text-muted)] hover:text-[var(--sonara-text)] hover:bg-[var(--sonara-surface-elevated)]/60'
-                      }`}
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#FA243C] shrink-0" />
-                      <span className="truncate">{pl.name}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
       </nav>
 
       <div className="p-3 border-t border-[var(--sonara-border)] shrink-0">
@@ -239,13 +191,11 @@ export function Sidebar({
           <button
             type="button"
             onClick={onOpenConnect}
-            aria-label={anyConnected ? connectedSummary : 'Connect Spotify or Apple Music'}
+            aria-label={spotifyStatus.connected ? connectedSummary : 'Connect Spotify'}
             title={connectedSummary}
             className="w-full py-2.5 flex items-center justify-center rounded-lg border border-[var(--sonara-border)] hover:bg-[var(--sonara-surface-elevated)] transition-colors text-xs font-medium"
           >
-            <span className="font-mono-tabular">
-              {appleStatus.connected && !spotifyStatus.connected ? 'AM' : 'SP'}
-            </span>
+            <span className="font-mono-tabular">SP</span>
           </button>
         ) : (
           <button
@@ -264,14 +214,10 @@ export function Sidebar({
             <span
               className="text-[11px] font-medium shrink-0"
               style={{
-                color: appleStatus.connected && !spotifyStatus.connected
-                  ? '#FA243C'
-                  : spotifyStatus.connected
-                    ? '#1DB954'
-                    : 'var(--sonara-accent)',
+                color: spotifyStatus.connected ? '#1DB954' : 'var(--sonara-accent)',
               }}
             >
-              {anyConnected ? 'Synced' : 'Connect'}
+              {spotifyStatus.connected ? 'Synced' : 'Connect'}
             </span>
           </button>
         )}

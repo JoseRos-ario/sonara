@@ -3,14 +3,18 @@ import {
   Check,
   Crosshair,
   Download,
+  Flame,
+  Layers,
   Maximize2,
   MicVocal,
   Minus,
+  Palette,
   Plus,
   RotateCcw,
   Share2,
   SlidersHorizontal,
   Sparkles,
+  Type,
   X,
 } from 'lucide-react';
 import type {
@@ -26,6 +30,7 @@ import {
   findActiveLyricIndex,
   formatDuration,
   getContrastTextForHex,
+  getEffectiveLyricTime,
 } from '../utils/musicLogic';
 import { ArtworkImage } from './ArtworkImage';
 import { BigScreenLyricsStage } from './BigScreenLyricsStage';
@@ -47,12 +52,38 @@ interface LiveLyricsViewProps {
   onUpdatePreferences: (patch: Partial<UserPreferences>) => void;
 }
 
+type StageBackdropMode = 'aurora' | 'prism' | 'laser' | 'synesthesia' | 'amoled';
+type CustomizeTab = 'style' | 'stage' | 'typography';
+
+interface StageSettings {
+  backdropMode: StageBackdropMode;
+  intensity: number; // 0.25 to 1.5
+  particles: boolean;
+  customTintHex: string | null;
+}
+
+const DEFAULT_STAGE_SETTINGS: StageSettings = {
+  backdropMode: 'aurora',
+  intensity: 1.0,
+  particles: true,
+  customTintHex: null,
+};
+
+const STAGE_STORAGE_KEY = 'sonara.lyricsStage.v1';
+
 const FONT_FAMILY_MAP: Record<FontChoice, string> = {
   outfit: "'Outfit', -apple-system, BlinkMacSystemFont, sans-serif",
   jakarta: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif",
   fraunces: "'Fraunces', Georgia, 'Times New Roman', serif",
   mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
 };
+
+const FONT_OPTIONS: { id: FontChoice; label: string; sample: string }[] = [
+  { id: 'outfit', label: 'Outfit', sample: 'Geometric' },
+  { id: 'jakarta', label: 'Jakarta', sample: 'Clean Sans' },
+  { id: 'fraunces', label: 'Fraunces', sample: 'Editorial' },
+  { id: 'mono', label: 'Mono', sample: 'Studio Deck' },
+];
 
 const LYRIC_STYLE_PRESETS: { id: LyricsStyle; label: string; hint: string }[] = [
   { id: 'classic', label: 'Classic', hint: 'Editorial left stream' },
@@ -62,7 +93,24 @@ const LYRIC_STYLE_PRESETS: { id: LyricsStyle; label: string; hint: string }[] = 
   { id: 'timecode', label: 'Timecode', hint: 'Studio deck grid' },
 ];
 
-const LYRIC_SWATCHES = ['#FF4D00', '#1DB954', '#3B82F6', '#F43F5E', '#F59E0B', '#FFFFFF'];
+const STAGE_BACKDROP_OPTIONS: { id: StageBackdropMode; label: string; hint: string }[] = [
+  { id: 'aurora', label: 'Aurora Mesh', hint: 'Orbiting luminous orbs' },
+  { id: 'prism', label: 'Album Prism', hint: 'Vivid blurred artwork' },
+  { id: 'laser', label: 'Neon Stage', hint: 'Sweeping spotlights' },
+  { id: 'synesthesia', label: 'Synesthesia', hint: 'Lyric-reactive mood' },
+  { id: 'amoled', label: 'AMOLED Void', hint: 'Pure pitch-black focus' },
+];
+
+const LYRIC_SWATCHES = [
+  '#FF4D00',
+  '#1DB954',
+  '#3B82F6',
+  '#E879F9',
+  '#F43F5E',
+  '#F59E0B',
+  '#22D3EE',
+  '#FFFFFF',
+];
 
 function formatOffsetLabel(offsetSec: number): string {
   if (Math.abs(offsetSec) < 0.05) return '0.0s';
@@ -87,6 +135,7 @@ export function LiveLyricsView({
   onUpdatePreferences,
 }: LiveLyricsViewProps) {
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [customizeTab, setCustomizeTab] = useState<CustomizeTab>('stage');
   const [fullScreen, setFullScreen] = useState(false);
   const [manualScroll, setManualScroll] = useState(false);
   const [alignMode, setAlignMode] = useState(false);
@@ -98,9 +147,40 @@ export function LiveLyricsView({
   const [downloaded, setDownloaded] = useState(false);
   const lastNonKaraokeStyleRef = useRef<LyricsStyle>('classic');
 
-  const [synesthesiaMode, setSynesthesiaMode] = useState(true);
-  const synCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [stage, setStage] = useState<StageSettings>(() => {
+    try {
+      const raw = window.localStorage.getItem(STAGE_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<StageSettings>;
+        return {
+          backdropMode: parsed.backdropMode || 'aurora',
+          intensity:
+            typeof parsed.intensity === 'number'
+              ? Math.min(1.5, Math.max(0.25, parsed.intensity))
+              : 1.0,
+          particles: typeof parsed.particles === 'boolean' ? parsed.particles : true,
+          customTintHex: typeof parsed.customTintHex === 'string' ? parsed.customTintHex : null,
+        };
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return DEFAULT_STAGE_SETTINGS;
+  });
 
+  const updateStage = (patch: Partial<StageSettings>) => {
+    setStage((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        window.localStorage.setItem(STAGE_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const fxCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
   const ignoreScrollUntilRef = useRef<number>(0);
@@ -115,7 +195,7 @@ export function LiveLyricsView({
   const effectiveFont: FontChoice = preferences.lyricsFont || 'outfit';
   const activeFontFamily = FONT_FAMILY_MAP[effectiveFont] || FONT_FAMILY_MAP.outfit;
 
-  const effectiveTimeSec = Math.max(0, currentTimeSec + syncOffsetSec);
+  const effectiveTimeSec = getEffectiveLyricTime(currentTimeSec, syncOffsetSec, 0.04);
 
   const activeIdx = useMemo(
     () => findActiveLyricIndex(lyrics.lines, currentTimeSec, syncOffsetSec),
@@ -131,27 +211,63 @@ export function LiveLyricsView({
         activeLineText,
         track.mood,
         track.genre,
-        preferences.lyricsHighlightColor || track.accentHex,
+        stage.customTintHex || preferences.lyricsHighlightColor || track.accentHex,
       ),
-    [activeLineText, track.mood, track.genre, preferences.lyricsHighlightColor, track.accentHex],
+    [
+      activeLineText,
+      track.mood,
+      track.genre,
+      stage.customTintHex,
+      preferences.lyricsHighlightColor,
+      track.accentHex,
+    ],
   );
 
-  const synesthesiaRef = useRef(synesthesia);
-  synesthesiaRef.current = synesthesia;
+  const primaryStageColor =
+    stage.backdropMode === 'synesthesia'
+      ? synesthesia.primaryHex
+      : stage.customTintHex || preferences.lyricsHighlightColor || track.accentHex;
 
-  // Ambient Synesthesia background canvas loop
+  const secondaryStageColor =
+    stage.backdropMode === 'synesthesia'
+      ? synesthesia.secondaryHex
+      : track.accentHex !== primaryStageColor
+        ? track.accentHex
+        : '#38BDF8';
+
+  const highlight =
+    stage.backdropMode === 'synesthesia'
+      ? synesthesia.primaryHex
+      : preferences.lyricsHighlightColor || '#FF4D00';
+
+  const stageRef = useRef({
+    stage,
+    synesthesia,
+    primaryStageColor,
+    secondaryStageColor,
+    bpm: track.bpm || 116,
+  });
+  stageRef.current = {
+    stage,
+    synesthesia,
+    primaryStageColor,
+    secondaryStageColor,
+    bpm: track.bpm || 116,
+  };
+
+  // Flashy Stage FX & Particle Canvas Loop (Aurora Orbs, Laser Beams, Synesthesia Particles)
   useEffect(() => {
-    const canvas = synCanvasRef.current;
-    if (!canvas || !synesthesiaMode || fullScreen) return;
+    const canvas = fxCanvasRef.current;
+    if (!canvas || fullScreen || stage.backdropMode === 'amoled') return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const particles = Array.from({ length: 42 }, (_, i) => ({
+    const particles = Array.from({ length: 56 }, (_, i) => ({
       x: ((i * 149) % 1000) / 1000,
       y: ((i * 97) % 1000) / 1000,
-      vx: (((i * 17) % 11) - 5) * 0.0004,
-      vy: (((i * 11) % 11) - 5) * 0.0004,
-      r: 1.5 + (i % 3) * 0.9,
+      vx: (((i * 17) % 11) - 5) * 0.00045,
+      vy: (((i * 11) % 11) - 5) * 0.00045,
+      r: 1.5 + (i % 4) * 0.95,
     }));
 
     let rafId = 0;
@@ -161,7 +277,11 @@ export function LiveLyricsView({
     const tick = (nowMs: number) => {
       const dt = Math.min(0.05, Math.max(0.008, (nowMs - lastMs) / 1000));
       lastMs = nowMs;
-      phase += dt * (isPlaying ? 1.4 : 0.25);
+
+      const { stage: st, synesthesia: syn, primaryStageColor: c1, secondaryStageColor: c2, bpm } =
+        stageRef.current;
+      const beatHz = bpm / 60;
+      phase += dt * (isPlaying ? beatHz * 0.85 : 0.2);
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = canvas.clientWidth || 800;
@@ -171,45 +291,128 @@ export function LiveLyricsView({
         canvas.height = Math.floor(h * dpr);
       }
 
-      const syn = synesthesiaRef.current;
-      const speed = isPlaying ? 1.8 : 0.35;
+      const pulse = isPlaying ? 0.86 + 0.14 * Math.sin(phase * Math.PI * 2) : 0.78;
+      const alphaScale = Math.min(1, st.intensity * 0.75 * pulse);
 
       ctx.save();
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, w, h);
 
-      for (let i = 0; i < particles.length; i++) {
-        const p = particles[i];
-        if (syn.atmosphere === 'rain') {
-          p.y = (p.y + dt * (0.45 + (i % 4) * 0.12) * speed) % 1;
-          p.x = (p.x + dt * 0.05 + 1) % 1;
-          ctx.strokeStyle = `${syn.primaryHex}55`;
-          ctx.lineWidth = 1.1;
+      // 1. Aurora / Prism / Synesthesia Orbiting Glow Orbs
+      if (
+        st.backdropMode === 'aurora' ||
+        st.backdropMode === 'prism' ||
+        st.backdropMode === 'synesthesia'
+      ) {
+        const orbs = [
+          {
+            cx: w * (0.26 + 0.16 * Math.sin(phase * 0.7)),
+            cy: h * (0.3 + 0.14 * Math.cos(phase * 0.55)),
+            rad: Math.max(w, h) * 0.42 * (0.9 + st.intensity * 0.15),
+            color: c1,
+          },
+          {
+            cx: w * (0.74 + 0.15 * Math.cos(phase * 0.6)),
+            cy: h * (0.68 + 0.14 * Math.sin(phase * 0.5)),
+            rad: Math.max(w, h) * 0.38 * (0.9 + st.intensity * 0.15),
+            color: c2,
+          },
+          {
+            cx: w * (0.5 + 0.18 * Math.sin(phase * 0.4 + 2.1)),
+            cy: h * (0.48 + 0.16 * Math.cos(phase * 0.45 + 1.2)),
+            rad: Math.max(w, h) * 0.3,
+            color: c1,
+          },
+        ];
+
+        ctx.globalCompositeOperation = 'screen';
+        for (const orb of orbs) {
+          const g = ctx.createRadialGradient(orb.cx, orb.cy, 0, orb.cx, orb.cy, orb.rad);
+          const hexAlpha = Math.round(clampVal(alphaScale * 92, 12, 165))
+            .toString(16)
+            .padStart(2, '0');
+          g.addColorStop(0, `${orb.color}${hexAlpha}`);
+          g.addColorStop(0.55, `${orb.color}22`);
+          g.addColorStop(1, 'transparent');
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, w, h);
+        }
+        ctx.globalCompositeOperation = 'source-over';
+      }
+
+      // 2. Neon Stage Sweeping Volumetric Spotlights
+      if (st.backdropMode === 'laser') {
+        ctx.globalCompositeOperation = 'screen';
+        const beamCount = 3;
+        for (let b = 0; b < beamCount; b++) {
+          const originX = w * (0.2 + b * 0.3);
+          const sweepAngle =
+            Math.PI * 0.5 + Math.sin(phase * (0.7 + b * 0.22) + b * 1.6) * 0.52;
+          const beamLen = h * 1.25;
+          const spread = w * (0.14 + st.intensity * 0.08);
+          const tipX = originX + Math.cos(sweepAngle) * beamLen;
+          const tipY = Math.sin(sweepAngle) * beamLen;
+
+          const grad = ctx.createLinearGradient(originX, 0, tipX, tipY);
+          const beamColor = b % 2 === 0 ? c1 : c2;
+          const alphaHex = Math.round(clampVal(alphaScale * 88, 18, 150))
+            .toString(16)
+            .padStart(2, '0');
+          grad.addColorStop(0, `${beamColor}${alphaHex}`);
+          grad.addColorStop(0.75, `${beamColor}18`);
+          grad.addColorStop(1, 'transparent');
+
+          ctx.fillStyle = grad;
           ctx.beginPath();
-          ctx.moveTo(p.x * w, p.y * h);
-          ctx.lineTo(p.x * w - 2.5, p.y * h + 14);
-          ctx.stroke();
-        } else if (syn.atmosphere === 'embers') {
-          p.y = (p.y - dt * (0.22 + (i % 4) * 0.08) * speed + 1) % 1;
-          p.x = (p.x + Math.sin(phase + i) * dt * 0.06 + 1) % 1;
-          ctx.fillStyle = i % 2 === 0 ? `${syn.primaryHex}88` : `${syn.secondaryHex}66`;
-          ctx.beginPath();
-          ctx.arc(p.x * w, p.y * h, p.r * 1.4, 0, Math.PI * 2);
+          ctx.moveTo(originX - 12, 0);
+          ctx.lineTo(originX + 12, 0);
+          ctx.lineTo(tipX + spread, tipY);
+          ctx.lineTo(tipX - spread, tipY);
+          ctx.closePath();
           ctx.fill();
-        } else if (syn.atmosphere === 'cyber') {
-          p.x = (p.x + p.vx * speed * 2 + 1) % 1;
-          p.y = (p.y + p.vy * speed * 2 + 1) % 1;
-          const sz = 4 + (i % 3) * 2.5;
-          ctx.strokeStyle = i % 2 === 0 ? `${syn.primaryHex}66` : `${syn.secondaryHex}55`;
-          ctx.lineWidth = 1;
-          ctx.strokeRect(p.x * w - sz / 2, p.y * h - sz / 2, sz, sz);
-        } else {
-          p.x = (p.x + p.vx * speed + 1) % 1;
-          p.y = (p.y + p.vy * speed + 1) % 1;
-          ctx.fillStyle = `${syn.primaryHex}44`;
-          ctx.beginPath();
-          ctx.arc(p.x * w, p.y * h, p.r * 1.8, 0, Math.PI * 2);
-          ctx.fill();
+        }
+        ctx.globalCompositeOperation = 'source-over';
+      }
+
+      // 3. Ambient Stage Particles
+      if (st.particles) {
+        const speed = isPlaying ? 1.75 : 0.35;
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          if (st.backdropMode === 'synesthesia' && syn.atmosphere === 'rain') {
+            p.y = (p.y + dt * (0.48 + (i % 4) * 0.12) * speed) % 1;
+            p.x = (p.x + dt * 0.05 + 1) % 1;
+            ctx.strokeStyle = `${c1}66`;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(p.x * w, p.y * h);
+            ctx.lineTo(p.x * w - 2.5, p.y * h + 15);
+            ctx.stroke();
+          } else if (
+            (st.backdropMode === 'synesthesia' && syn.atmosphere === 'embers') ||
+            st.backdropMode === 'aurora'
+          ) {
+            p.y = (p.y - dt * (0.16 + (i % 4) * 0.06) * speed + 1) % 1;
+            p.x = (p.x + Math.sin(phase + i) * dt * 0.05 + 1) % 1;
+            ctx.fillStyle = i % 2 === 0 ? `${c1}88` : `${c2}66`;
+            ctx.beginPath();
+            ctx.arc(p.x * w, p.y * h, p.r * (0.9 + st.intensity * 0.45), 0, Math.PI * 2);
+            ctx.fill();
+          } else if (st.backdropMode === 'laser') {
+            p.x = (p.x + p.vx * speed * 2.2 + 1) % 1;
+            p.y = (p.y + p.vy * speed * 2.2 + 1) % 1;
+            const sz = 4 + (i % 3) * 2.5;
+            ctx.strokeStyle = i % 2 === 0 ? `${c1}77` : `${c2}66`;
+            ctx.lineWidth = 1.1;
+            ctx.strokeRect(p.x * w - sz / 2, p.y * h - sz / 2, sz, sz);
+          } else {
+            p.x = (p.x + p.vx * speed + 1) % 1;
+            p.y = (p.y + p.vy * speed + 1) % 1;
+            ctx.fillStyle = `${c1}55`;
+            ctx.beginPath();
+            ctx.arc(p.x * w, p.y * h, p.r * 1.6, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       }
 
@@ -219,7 +422,7 @@ export function LiveLyricsView({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [synesthesiaMode, isPlaying, fullScreen]);
+  }, [isPlaying, fullScreen, stage.backdropMode]);
 
   // Smooth auto-scroll when active line advances
   useEffect(() => {
@@ -231,7 +434,6 @@ export function LiveLyricsView({
     });
   }, [activeIdx, manualScroll, preferences.animationsEnabled, fullScreen, activeStyle]);
 
-  // Reset manual scroll and align mode on track change
   useEffect(() => {
     setManualScroll(false);
     setAlignMode(false);
@@ -269,13 +471,11 @@ export function LiveLyricsView({
 
   const handleLineClick = (lineTimeSec: number) => {
     if (alignMode) {
-      // Snap lyric sync offset so this exact line becomes active right now without restarting audio
       onChangeSyncOffset(lineTimeSec - currentTimeSec);
       setAlignMode(false);
       setManualScroll(false);
       return;
     }
-    // Seek playback so effectiveTime lands on the clicked line
     onSeek(Math.max(0, lineTimeSec - syncOffsetSec));
     setManualScroll(false);
   };
@@ -313,7 +513,7 @@ export function LiveLyricsView({
       obsidian: { bg1: '#0C0D10', bg2: '#1A1C24', fg: '#F4F5F7', sub: '#9CA3AF' },
       glass: {
         bg1: '#111827',
-        bg2: track.accentHex,
+        bg2: primaryStageColor,
         fg: '#FFFFFF',
         sub: 'rgba(255,255,255,0.75)',
       },
@@ -327,7 +527,7 @@ export function LiveLyricsView({
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    ctx.fillStyle = preferences.lyricsHighlightColor;
+    ctx.fillStyle = highlight;
     ctx.fillRect(88, 96, 56, 6);
 
     ctx.fillStyle = themes.sub;
@@ -373,46 +573,38 @@ export function LiveLyricsView({
     window.setTimeout(() => setDownloaded(false), 2400);
   };
 
-
-  const highlight = synesthesiaMode
-    ? synesthesia.primaryHex
-    : preferences.lyricsHighlightColor || '#FF4D00';
   const rowGapPx = Math.round(Math.max(8, (preferences.lyricsLineHeight - 0.9) * 32));
   const isCentered = activeStyle === 'cinema' || activeStyle === 'karaoke' || activeStyle === 'focus';
 
   const containerClasses = fullScreen
     ? 'fixed inset-0 z-50 flex flex-col bg-[#08090C] text-white'
-    : 'relative h-[calc(100vh-12rem)] min-h-[480px] rounded-2xl overflow-hidden border border-[var(--sonara-border)] flex flex-col';
+    : 'relative h-[calc(100vh-12rem)] min-h-[500px] sonara-radius overflow-hidden border border-[var(--sonara-border)] flex flex-col shadow-2xl';
 
-  // Style-specific backdrop tinting so switching styles or lyric mood changes the atmosphere immediately
   const backdropStyle = useMemo(() => {
-    const primary = synesthesiaMode ? synesthesia.primaryHex : highlight;
-    const secondary = synesthesiaMode ? synesthesia.secondaryHex : track.accentHex;
+    const glowHex = Math.round(clampVal(stage.intensity * 68, 18, 135))
+      .toString(16)
+      .padStart(2, '0');
+    const secHex = Math.round(clampVal(stage.intensity * 48, 12, 105))
+      .toString(16)
+      .padStart(2, '0');
 
-    if (activeStyle === 'timecode') {
+    if (stage.backdropMode === 'amoled') {
+      return { background: '#000000' };
+    }
+    if (stage.backdropMode === 'prism') {
       return {
-        background: `linear-gradient(180deg, rgba(8,9,12,0.96) 0%, rgba(12,14,18,0.98) 100%)`,
+        background: `radial-gradient(circle at 30% 25%, ${primaryStageColor}${glowHex} 0%, transparent 60%), radial-gradient(circle at 75% 75%, ${secondaryStageColor}${secHex} 0%, transparent 60%), linear-gradient(160deg, rgba(8,10,16,0.62) 0%, rgba(5,6,10,0.88) 100%)`,
       };
     }
-    if (activeStyle === 'cinema') {
+    if (stage.backdropMode === 'laser') {
       return {
-        background: `radial-gradient(ellipse at 50% 42%, ${primary}34 0%, rgba(7,8,12,0.9) 55%, rgba(4,5,8,0.99) 100%)`,
-      };
-    }
-    if (activeStyle === 'karaoke') {
-      return {
-        background: `radial-gradient(circle at 50% 30%, ${primary}42 0%, ${secondary}28 38%, rgba(8,9,13,0.96) 80%)`,
-      };
-    }
-    if (activeStyle === 'focus') {
-      return {
-        background: `radial-gradient(circle at 50% 50%, ${primary}26 0%, rgba(6,7,10,0.95) 62%, rgba(4,5,7,0.99) 100%)`,
+        background: `radial-gradient(ellipse at 50% 0%, ${primaryStageColor}${glowHex} 0%, rgba(6,7,11,0.92) 55%, #030407 100%)`,
       };
     }
     return {
-      background: `radial-gradient(circle at 20% 20%, ${primary}55 0%, transparent 55%), radial-gradient(circle at 80% 80%, ${secondary}35 0%, transparent 55%), linear-gradient(160deg, ${primary}33 0%, rgba(10,11,14,0.88) 46%, rgba(8,9,12,0.97) 100%)`,
+      background: `radial-gradient(circle at 18% 20%, ${primaryStageColor}${glowHex} 0%, transparent 56%), radial-gradient(circle at 82% 82%, ${secondaryStageColor}${secHex} 0%, transparent 58%), linear-gradient(160deg, ${primaryStageColor}22 0%, rgba(9,10,14,0.88) 48%, rgba(6,7,10,0.97) 100%)`,
     };
-  }, [activeStyle, highlight, track.accentHex, synesthesiaMode, synesthesia.primaryHex, synesthesia.secondaryHex]);
+  }, [stage.backdropMode, stage.intensity, primaryStageColor, secondaryStageColor]);
 
   if (fullScreen) {
     return (
@@ -444,22 +636,46 @@ export function LiveLyricsView({
       data-active-lyric-idx={activeIdx}
       className={containerClasses}
     >
-
-      {/* Dynamic Atmospheric Backdrop */}
+      {/* Dynamic Flashy Stage Backdrop */}
       <div aria-hidden="true" className="absolute inset-0 overflow-hidden pointer-events-none">
-        {preferences.blurredArtwork && activeStyle !== 'timecode' && (
-          <img
-            src={track.artworkUrl}
-            alt=""
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover scale-110 opacity-20 blur-xl"
-            style={{ transform: 'translateZ(0) scale(1.1)' }}
+        {(preferences.blurredArtwork || stage.backdropMode === 'prism') &&
+          stage.backdropMode !== 'amoled' &&
+          track.artworkUrl && (
+            <img
+              src={track.artworkUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover transition-all duration-700"
+              style={{
+                opacity:
+                  stage.backdropMode === 'prism'
+                    ? clampVal(0.28 * stage.intensity, 0.14, 0.52)
+                    : 0.18,
+                filter:
+                  stage.backdropMode === 'prism'
+                    ? 'blur(26px) saturate(1.65)'
+                    : 'blur(22px) saturate(1.2)',
+                transform: 'translateZ(0) scale(1.14)',
+              }}
+            />
+          )}
+
+        <div className="absolute inset-0 transition-all duration-700" style={backdropStyle} />
+
+        {stage.backdropMode !== 'amoled' && (
+          <canvas ref={fxCanvasRef} className="absolute inset-0 w-full h-full block" />
+        )}
+
+        {/* Stage Rim Glow Border */}
+        {stage.backdropMode !== 'amoled' && (
+          <div
+            className="absolute inset-0 transition-opacity duration-500"
+            style={{
+              boxShadow: `inset 0 0 ${Math.round(64 * stage.intensity)}px -18px ${primaryStageColor}88`,
+            }}
           />
         )}
-        <div className="absolute inset-0 transition-all duration-700" style={backdropStyle} />
-        {synesthesiaMode && (
-          <canvas ref={synCanvasRef} className="absolute inset-0 w-full h-full block" />
-        )}
+
         {activeStyle === 'timecode' && (
           <div
             className="absolute inset-0 opacity-[0.06]"
@@ -472,33 +688,35 @@ export function LiveLyricsView({
         )}
       </div>
 
-      {/* Lyrics Header Bar */}
-      <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-white/10 text-white">
-        <div className="flex items-center gap-3.5 min-w-0">
+      {/* Sleek Single-Row Floating Header Bar */}
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-5 sm:px-6 py-3.5 border-b border-white/10 bg-black/25 backdrop-blur-md text-white">
+        <div className="flex items-center gap-3 min-w-0">
           <ArtworkImage
             src={track.artworkUrl}
             alt={track.title}
             accentHex={track.accentHex}
-            className="w-12 h-12 shrink-0 border border-white/15"
+            className="w-11 h-11 shrink-0 border border-white/15 shadow-lg"
           />
           <div className="min-w-0">
-            <h1 className="font-display text-lg font-semibold truncate">{track.title}</h1>
-            <div className="text-xs text-white/70 truncate flex items-center gap-1.5">
+            <h1 className="font-display text-base sm:text-lg font-semibold truncate">
+              {track.title}
+            </h1>
+            <div className="text-xs text-white/65 truncate flex items-center gap-1.5">
               <span>{track.artist}</span>
               <span>·</span>
               <span>
                 {loading
                   ? 'Loading lyrics...'
                   : lyrics.status === 'synchronized'
-                    ? `Synchronized · ${lyrics.source}`
+                    ? `${lyrics.source}`
                     : lyrics.status === 'unsynchronized'
-                      ? `Unsynchronized · ${lyrics.source}`
-                      : 'Instrumental / Lyrics unavailable'}
+                      ? 'Plain text'
+                      : 'Instrumental'}
               </span>
               {lyrics.status === 'synchronized' && (
                 <>
                   <span>·</span>
-                  <span className="capitalize" style={{ color: highlight }}>
+                  <span className="capitalize font-medium" style={{ color: highlight }}>
                     {activeStyle}
                   </span>
                 </>
@@ -507,19 +725,20 @@ export function LiveLyricsView({
           </div>
         </div>
 
+        {/* Streamlined Action Pill Cluster */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {/* Quick Sync Offset Control */}
+          {/* Sync Offset Pill */}
           {lyrics.status === 'synchronized' && (
             <div
-              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 border border-white/10 text-xs"
+              className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-xl bg-white/[0.08] border border-white/10 text-xs"
               aria-label="Lyric sync offset controls"
             >
               <button
                 type="button"
                 onClick={() => onChangeSyncOffset(syncOffsetSec - 0.25)}
                 aria-label="Delay lyrics by 0.25 seconds"
-                title="Lyrics too early? Delay by 0.25s"
-                className="p-1 rounded hover:bg-white/15 text-white/80 hover:text-white"
+                title="Delay lyrics (-0.25s)"
+                className="p-1 rounded-lg hover:bg-white/15 text-white/75 hover:text-white"
               >
                 <Minus className="w-3 h-3" />
               </button>
@@ -527,8 +746,7 @@ export function LiveLyricsView({
                 type="button"
                 onClick={() => onChangeSyncOffset(0)}
                 title="Reset sync offset to 0.0s"
-                aria-label={`Sync offset ${formatOffsetLabel(syncOffsetSec)}, click to reset`}
-                className="px-1.5 font-mono-tabular text-[11px] text-white/90 hover:text-white min-w-[46px] text-center"
+                className="px-1.5 font-mono-tabular text-[11px] text-white/90 hover:text-white min-w-[44px] text-center"
               >
                 {formatOffsetLabel(syncOffsetSec)}
               </button>
@@ -536,67 +754,46 @@ export function LiveLyricsView({
                 type="button"
                 onClick={() => onChangeSyncOffset(syncOffsetSec + 0.25)}
                 aria-label="Advance lyrics by 0.25 seconds"
-                title="Lyrics too late? Advance by 0.25s"
-                className="p-1 rounded hover:bg-white/15 text-white/80 hover:text-white"
+                title="Advance lyrics (+0.25s)"
+                className="p-1 rounded-lg hover:bg-white/15 text-white/75 hover:text-white"
               >
                 <Plus className="w-3 h-3" />
               </button>
+              <span className="w-px h-3.5 bg-white/15 mx-0.5" />
+              <button
+                type="button"
+                onClick={() => setAlignMode((v) => !v)}
+                aria-pressed={alignMode}
+                title="Tap the lyric line you hear right now to snap sync immediately"
+                className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-colors flex items-center gap-1 ${
+                  alignMode
+                    ? 'bg-white text-black'
+                    : 'text-white/80 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <Crosshair className="w-3 h-3" />
+                <span>{alignMode ? 'Tap Line' : 'Sync'}</span>
+              </button>
             </div>
           )}
-
-          {lyrics.status === 'synchronized' && (
-            <button
-              type="button"
-              onClick={() => setAlignMode((v) => !v)}
-              aria-pressed={alignMode}
-              title="Tap the lyric line you hear right now to snap sync immediately"
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 ${
-                alignMode
-                  ? 'bg-white text-black'
-                  : 'bg-white/10 hover:bg-white/15 text-white'
-              }`}
-            >
-              <Crosshair className="w-3.5 h-3.5" />
-              <span>{alignMode ? 'Tap Heard Line' : 'Sync Line'}</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setSynesthesiaMode((v) => !v)}
-            aria-pressed={synesthesiaMode}
-            title="Shift backdrop palette & particles dynamically from lyric imagery"
-            className="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 border"
-            style={
-              synesthesiaMode
-                ? {
-                    backgroundColor: `${synesthesia.primaryHex}26`,
-                    borderColor: `${synesthesia.primaryHex}88`,
-                    color: '#FFFFFF',
-                  }
-                : {
-                    backgroundColor: 'rgba(255,255,255,0.08)',
-                    borderColor: 'rgba(255,255,255,0.12)',
-                    color: 'rgba(255,255,255,0.75)',
-                  }
-            }
-          >
-            <Sparkles
-              className="w-3.5 h-3.5"
-              style={synesthesiaMode ? { color: synesthesia.primaryHex } : undefined}
-            />
-            <span>{synesthesiaMode ? synesthesia.label : 'Synesthesia'}</span>
-          </button>
 
           <button
             type="button"
             onClick={handleToggleKaraoke}
             aria-pressed={activeStyle === 'karaoke'}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 border"
             style={
               activeStyle === 'karaoke'
-                ? { backgroundColor: highlight, color: '#0C0D10' }
-                : { backgroundColor: 'rgba(255,255,255,0.1)', color: '#FFFFFF' }
+                ? {
+                    backgroundColor: highlight,
+                    borderColor: highlight,
+                    color: getContrastTextForHex(highlight),
+                  }
+                : {
+                    backgroundColor: 'rgba(255,255,255,0.08)',
+                    borderColor: 'rgba(255,255,255,0.1)',
+                    color: '#FFFFFF',
+                  }
             }
           >
             <MicVocal className="w-3.5 h-3.5" />
@@ -605,24 +802,27 @@ export function LiveLyricsView({
 
           <button
             type="button"
-            onClick={() => setShareOpen(true)}
-            disabled={lyrics.status === 'unavailable'}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium bg-white/10 hover:bg-white/15 disabled:opacity-40 text-white transition-colors whitespace-nowrap flex items-center gap-1.5"
+            onClick={() => setControlsOpen((v) => !v)}
+            aria-expanded={controlsOpen}
+            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 border ${
+              controlsOpen
+                ? 'bg-white text-black border-white'
+                : 'bg-white/[0.08] border-white/10 hover:bg-white/15 text-white'
+            }`}
           >
-            <Share2 className="w-3.5 h-3.5" />
-            <span>Share Card</span>
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>Customize</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setControlsOpen((v) => !v)}
-            aria-expanded={controlsOpen}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 ${
-              controlsOpen ? 'bg-white text-black' : 'bg-white/10 hover:bg-white/15 text-white'
-            }`}
+            onClick={() => setShareOpen(true)}
+            disabled={lyrics.status === 'unavailable'}
+            aria-label="Share Lyric Card"
+            title="Share Lyric Card"
+            className="p-2 rounded-xl bg-white/[0.08] border border-white/10 hover:bg-white/15 disabled:opacity-40 text-white transition-colors"
           >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Style</span>
+            <Share2 className="w-3.5 h-3.5" />
           </button>
 
           <button
@@ -630,7 +830,7 @@ export function LiveLyricsView({
             onClick={() => setFullScreen(true)}
             data-testid="open-big-screen-lyrics-btn"
             aria-label="Open Big-Screen Lyrics"
-            className="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap flex items-center gap-1.5 shadow-sm hover:opacity-90"
+            className="px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap flex items-center gap-1.5 shadow-sm hover:opacity-90"
             style={{
               backgroundColor: highlight,
               color: getContrastTextForHex(highlight),
@@ -653,7 +853,7 @@ export function LiveLyricsView({
           <span className="text-white/90">
             {alignMode
               ? 'Sync mode active: click the lyric line you are hearing right now to lock timing to the audio.'
-              : 'Playing official 30-second song preview (which starts mid-song). Click "Sync Line" and tap the heard line to align lyrics, or connect Spotify Premium for full-song auto-sync.'}
+              : 'Playing 30s preview clip. Click "Sync" and tap the heard line to align lyrics, or connect Spotify Premium for full-song auto-sync.'}
           </span>
           {alignMode && (
             <button
@@ -667,12 +867,207 @@ export function LiveLyricsView({
         </div>
       )}
 
-      {/* Collapsible Lyrics Style, Typography & Sync Drawer */}
+      {/* Sleek Tabbed Customization Drawer (Stage Background / Lyric Style / Typography) */}
       {controlsOpen && (
-        <div className="relative z-10 px-6 py-4 bg-black/70 backdrop-blur-md border-b border-white/10 text-white space-y-4">
-          {/* Lyric Presentation Style Presets */}
-          <div>
-            <div className="text-xs text-white/70 mb-2">Lyric Style</div>
+        <div className="relative z-10 px-5 sm:px-6 py-4 bg-black/75 backdrop-blur-xl border-b border-white/10 text-white space-y-4">
+          {/* Sub-tabs */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div
+              role="tablist"
+              aria-label="Lyrics customization tabs"
+              className="inline-flex p-1 rounded-xl bg-white/[0.07] border border-white/10 gap-1"
+            >
+              {(
+                [
+                  { id: 'stage', label: 'Stage Background', icon: Sparkles },
+                  { id: 'style', label: 'Lyric Style', icon: Layers },
+                  { id: 'typography', label: 'Type & Highlight', icon: Type },
+                ] as const
+              ).map((t) => {
+                const Icon = t.icon;
+                const active = customizeTab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setCustomizeTab(t.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                      active
+                        ? 'bg-white text-black'
+                        : 'text-white/75 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{t.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {customizeTab === 'stage' && (
+              <button
+                type="button"
+                onClick={() => updateStage(DEFAULT_STAGE_SETTINGS)}
+                className="text-xs text-white/65 hover:text-white flex items-center gap-1"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Reset Stage</span>
+              </button>
+            )}
+          </div>
+
+          {/* TAB A: STAGE BACKGROUND */}
+          {customizeTab === 'stage' && (
+            <div className="space-y-4">
+              <div
+                role="radiogroup"
+                aria-label="Stage backdrop style"
+                className="grid grid-cols-2 sm:grid-cols-5 gap-2"
+              >
+                {STAGE_BACKDROP_OPTIONS.map((opt) => {
+                  const selected = stage.backdropMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => updateStage({ backdropMode: opt.id })}
+                      className={`px-3 py-2.5 rounded-xl text-left border transition-all ${
+                        selected
+                          ? 'bg-white/15 text-white'
+                          : 'bg-white/[0.04] border-white/10 text-white/75 hover:bg-white/10 hover:text-white'
+                      }`}
+                      style={selected ? { borderColor: highlight } : undefined}
+                    >
+                      <div className="text-xs font-semibold flex items-center justify-between gap-1">
+                        <span>{opt.label}</span>
+                        {selected && (
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: highlight }}
+                          />
+                        )}
+                      </div>
+                      <div className="text-[11px] text-white/55 truncate mt-0.5">{opt.hint}</div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center pt-1">
+                {/* Glow & Beat Intensity */}
+                <div>
+                  <div className="flex items-center justify-between text-xs text-white/75 mb-1.5">
+                    <span className="flex items-center gap-1.5">
+                      <Flame className="w-3.5 h-3.5" style={{ color: highlight }} />
+                      <span>Glow &amp; Beat Intensity</span>
+                    </span>
+                    <span className="font-mono-tabular">
+                      {Math.round(stage.intensity * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.25}
+                    max={1.5}
+                    step={0.05}
+                    value={stage.intensity}
+                    aria-label="Glow and beat intensity"
+                    onChange={(e) => updateStage({ intensity: Number(e.target.value) })}
+                    className="sonara-range w-full"
+                  />
+                </div>
+
+                {/* Stage Color Tint */}
+                <div>
+                  <div className="flex items-center justify-between text-xs text-white/75 mb-1.5">
+                    <span className="flex items-center gap-1.5">
+                      <Palette className="w-3.5 h-3.5" style={{ color: highlight }} />
+                      <span>Stage Color Tint</span>
+                    </span>
+                    {stage.customTintHex && (
+                      <button
+                        type="button"
+                        onClick={() => updateStage({ customTintHex: null })}
+                        className="text-[11px] text-white/60 hover:text-white"
+                      >
+                        Auto
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {['#FF4D00', '#1DB954', '#3B82F6', '#E879F9', '#F43F5E', '#22D3EE'].map(
+                      (hex) => {
+                        const active = stage.customTintHex?.toLowerCase() === hex.toLowerCase();
+                        return (
+                          <button
+                            key={hex}
+                            type="button"
+                            onClick={() =>
+                              updateStage({ customTintHex: active ? null : hex })
+                            }
+                            aria-label={`Set stage tint ${hex}`}
+                            className={`w-6 h-6 rounded-full border-2 transition-transform ${
+                              active
+                                ? 'border-white scale-115'
+                                : 'border-white/25 hover:scale-105'
+                            }`}
+                            style={{ backgroundColor: hex }}
+                          />
+                        );
+                      },
+                    )}
+                    <input
+                      type="color"
+                      value={stage.customTintHex || primaryStageColor}
+                      onChange={(e) => updateStage({ customTintHex: e.target.value })}
+                      aria-label="Custom stage color tint picker"
+                      className="w-6 h-6 rounded cursor-pointer bg-transparent border-0 ml-1"
+                    />
+                  </div>
+                </div>
+
+                {/* Ambient Particles & Artwork Backdrop Toggles */}
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={stage.particles}
+                    onClick={() => updateStage({ particles: !stage.particles })}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+                      stage.particles
+                        ? 'bg-white/15 border-white/30 text-white'
+                        : 'bg-white/[0.04] border-white/10 text-white/60'
+                    }`}
+                  >
+                    Particles: {stage.particles ? 'On' : 'Off'}
+                  </button>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={preferences.blurredArtwork}
+                    onClick={() =>
+                      onUpdatePreferences({ blurredArtwork: !preferences.blurredArtwork })
+                    }
+                    className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+                      preferences.blurredArtwork
+                        ? 'bg-white/15 border-white/30 text-white'
+                        : 'bg-white/[0.04] border-white/10 text-white/60'
+                    }`}
+                  >
+                    Cover Blur: {preferences.blurredArtwork ? 'On' : 'Off'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB B: LYRIC STYLE */}
+          {customizeTab === 'style' && (
             <div
               role="radiogroup"
               aria-label="Lyric display style"
@@ -687,10 +1082,10 @@ export function LiveLyricsView({
                     role="radio"
                     aria-checked={selected}
                     onClick={() => handleSelectStyle(preset.id)}
-                    className={`px-3 py-2 rounded-lg text-left border transition-all ${
+                    className={`px-3 py-2.5 rounded-xl text-left border transition-all ${
                       selected
                         ? 'bg-white/15 text-white'
-                        : 'bg-white/5 border-white/10 text-white/75 hover:bg-white/10 hover:text-white'
+                        : 'bg-white/[0.04] border-white/10 text-white/75 hover:bg-white/10 hover:text-white'
                     }`}
                     style={selected ? { borderColor: highlight } : undefined}
                   >
@@ -708,90 +1103,91 @@ export function LiveLyricsView({
                 );
               })}
             </div>
-          </div>
+          )}
 
-          {/* Font, Size, Line Spacing & Highlight Swatches */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-5 pt-1">
-            <div>
-              <label htmlFor="lyric-font-select" className="block text-xs text-white/70 mb-1.5">
-                Lyric Font
-              </label>
-              <select
-                id="lyric-font-select"
-                value={preferences.lyricsFont}
-                onChange={(e) =>
-                  onUpdatePreferences({ lyricsFont: e.target.value as FontChoice })
-                }
-                className="w-full px-3 py-1.5 text-xs rounded-lg bg-white/10 border border-white/15 text-white"
-              >
-                <option value="outfit" className="bg-zinc-900">
-                  Outfit Geometric
-                </option>
-                <option value="jakarta" className="bg-zinc-900">
-                  Plus Jakarta Sans
-                </option>
-                <option value="fraunces" className="bg-zinc-900">
-                  Fraunces Editorial Serif
-                </option>
-                <option value="mono" className="bg-zinc-900">
-                  JetBrains Mono
-                </option>
-              </select>
-            </div>
+          {/* TAB C: TYPOGRAPHY & HIGHLIGHT */}
+          {customizeTab === 'typography' && (
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+              <div className="md:col-span-5">
+                <div className="text-xs text-white/70 mb-1.5">Typeface</div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {FONT_OPTIONS.map((f) => {
+                    const selected = effectiveFont === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => onUpdatePreferences({ lyricsFont: f.id })}
+                        style={{ fontFamily: FONT_FAMILY_MAP[f.id] }}
+                        className={`px-2.5 py-2 rounded-xl border text-left transition-colors ${
+                          selected
+                            ? 'bg-white/15 text-white'
+                            : 'bg-white/[0.04] border-white/10 text-white/70 hover:text-white'
+                        }`}
+                        style-border={selected ? highlight : undefined}
+                      >
+                        <div className="text-xs font-semibold truncate">{f.label}</div>
+                        <div className="text-[10px] text-white/50 truncate">{f.sample}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-            <div>
-              <label htmlFor="lyric-size-range" className="block text-xs text-white/70 mb-1.5">
-                Text Size ({preferences.lyricsSize}px)
-              </label>
-              <input
-                id="lyric-size-range"
-                type="range"
-                min={18}
-                max={44}
-                value={preferences.lyricsSize}
-                onChange={(e) => onUpdatePreferences({ lyricsSize: Number(e.target.value) })}
-                className="sonara-range w-full"
-              />
-            </div>
+              <div className="md:col-span-2">
+                <label htmlFor="lyric-size-range" className="block text-xs text-white/70 mb-1.5">
+                  Size ({preferences.lyricsSize}px)
+                </label>
+                <input
+                  id="lyric-size-range"
+                  type="range"
+                  min={18}
+                  max={44}
+                  value={preferences.lyricsSize}
+                  onChange={(e) => onUpdatePreferences({ lyricsSize: Number(e.target.value) })}
+                  className="sonara-range w-full"
+                />
+              </div>
 
-            <div>
-              <label htmlFor="lyric-spacing-range" className="block text-xs text-white/70 mb-1.5">
-                Line Spacing ({preferences.lyricsLineHeight.toFixed(2)})
-              </label>
-              <input
-                id="lyric-spacing-range"
-                type="range"
-                min={1.15}
-                max={2.0}
-                step={0.05}
-                value={preferences.lyricsLineHeight}
-                onChange={(e) =>
-                  onUpdatePreferences({ lyricsLineHeight: Number(e.target.value) })
-                }
-                className="sonara-range w-full"
-              />
-            </div>
+              <div className="md:col-span-2">
+                <label htmlFor="lyric-spacing-range" className="block text-xs text-white/70 mb-1.5">
+                  Spacing ({preferences.lyricsLineHeight.toFixed(2)})
+                </label>
+                <input
+                  id="lyric-spacing-range"
+                  type="range"
+                  min={1.15}
+                  max={2.0}
+                  step={0.05}
+                  value={preferences.lyricsLineHeight}
+                  onChange={(e) =>
+                    onUpdatePreferences({ lyricsLineHeight: Number(e.target.value) })
+                  }
+                  className="sonara-range w-full"
+                />
+              </div>
 
-            <div>
-              <div className="text-xs text-white/70 mb-1.5">Highlight Accent</div>
-              <div className="flex items-center gap-2">
-                {LYRIC_SWATCHES.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    onClick={() => onUpdatePreferences({ lyricsHighlightColor: hex })}
-                    aria-label={`Set lyric highlight color ${hex}`}
-                    className={`w-6 h-6 rounded-full border-2 transition-transform ${
-                      highlight.toLowerCase() === hex.toLowerCase()
-                        ? 'border-white scale-115'
-                        : 'border-white/25 hover:scale-105'
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
+              <div className="md:col-span-3">
+                <div className="text-xs text-white/70 mb-1.5">Highlight Accent</div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {LYRIC_SWATCHES.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      onClick={() => onUpdatePreferences({ lyricsHighlightColor: hex })}
+                      aria-label={`Set lyric highlight color ${hex}`}
+                      className={`w-6 h-6 rounded-full border-2 transition-transform ${
+                        highlight.toLowerCase() === hex.toLowerCase()
+                          ? 'border-white scale-115'
+                          : 'border-white/25 hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
       )}
 
@@ -823,7 +1219,6 @@ export function LiveLyricsView({
               const isPast = activeIdx >= 0 && idx < activeIdx;
               const distance = activeIdx >= 0 ? Math.abs(idx - activeIdx) : idx;
 
-              // Style-specific opacity, scale, and visual framing
               let lineOpacity = isActive ? 1 : isPast ? 0.42 : 0.56;
               let lineFontSize = preferences.lyricsSize;
               let lineFilter: string | undefined;
@@ -904,7 +1299,6 @@ export function LiveLyricsView({
                         : undefined,
                   }}
                 >
-                  {/* Classic Editorial Left Accent Bar */}
                   {activeStyle === 'classic' && (
                     <span
                       aria-hidden="true"
@@ -916,7 +1310,6 @@ export function LiveLyricsView({
                     />
                   )}
 
-                  {/* Timecode Left Gutter */}
                   {activeStyle === 'timecode' && (
                     <span className="shrink-0 flex items-center gap-2 font-mono-tabular text-xs select-none min-w-[78px]">
                       <span
@@ -932,7 +1325,6 @@ export function LiveLyricsView({
                     </span>
                   )}
 
-                  {/* Lyric Text / Smooth Karaoke Word Fill */}
                   <span
                     className={`inline-flex flex-wrap gap-x-[0.28em] ${
                       isCentered ? 'justify-center' : 'justify-start'
@@ -959,7 +1351,7 @@ export function LiveLyricsView({
                               color: 'transparent',
                               filter:
                                 progress > 0 && progress < 1
-                                  ? `drop-shadow(0 0 12px ${highlight}88)`
+                                  ? `drop-shadow(0 0 ${Math.round(14 * stage.intensity)}px ${highlight}99)`
                                   : undefined,
                             }}
                           >
@@ -999,8 +1391,8 @@ export function LiveLyricsView({
                           style={{
                             color: wordColor,
                             textShadow:
-                              activeStyle === 'cinema' && isActive
-                                ? `0 0 28px ${highlight}55`
+                              isActive && stage.intensity >= 0.9
+                                ? `0 0 ${Math.round(26 * stage.intensity)}px ${highlight}55`
                                 : undefined,
                           }}
                         >
@@ -1010,14 +1402,12 @@ export function LiveLyricsView({
                     })}
                   </span>
 
-                  {/* Subtle inline timestamp for Classic style */}
                   {activeStyle === 'classic' && (
                     <span className="ml-3 font-mono-tabular text-[11px] text-white/35 align-middle">
                       {formatDuration(line.timeSec)}
                     </span>
                   )}
 
-                  {/* Karaoke active line progress bar */}
                   {activeStyle === 'karaoke' && isActive && (
                     <span
                       aria-hidden="true"
@@ -1123,7 +1513,7 @@ export function LiveLyricsView({
                     cardTheme === 'obsidian'
                       ? 'linear-gradient(155deg, #0C0D10, #1A1C24)'
                       : cardTheme === 'glass'
-                        ? `linear-gradient(155deg, #111827, ${track.accentHex})`
+                        ? `linear-gradient(155deg, #111827, ${primaryStageColor})`
                         : cardTheme === 'editorial'
                           ? 'linear-gradient(155deg, #F5F5F2, #E7E5DF)'
                           : 'linear-gradient(155deg, #1A130D, #3B1F0F)',
@@ -1247,4 +1637,8 @@ export function LiveLyricsView({
       )}
     </section>
   );
+}
+
+function clampVal(v: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, v));
 }

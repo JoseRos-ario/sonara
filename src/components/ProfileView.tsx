@@ -1,8 +1,19 @@
 import { useState } from 'react';
-import { Check, Cloud, Copy, ExternalLink, Heart, LogOut, Music2, Palette, Play, Save, ShieldCheck } from 'lucide-react';
+import {
+  Check,
+  Cloud,
+  Copy,
+  ExternalLink,
+  Heart,
+  LogOut,
+  Palette,
+  Play,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+} from 'lucide-react';
 import type { User as FirebaseUser } from 'firebase/auth';
 import type {
-  AppleMusicAuthStatus,
   HistoryEntry,
   SpotifyAuthStatus,
   ThemeConfig,
@@ -26,9 +37,6 @@ interface ProfileViewProps {
   spotifyStatus: SpotifyAuthStatus;
   spotifyConnecting: boolean;
   spotifyError: string | null;
-  appleStatus: AppleMusicAuthStatus;
-  appleConnecting: boolean;
-  appleError: string | null;
   likedTrackIds: Set<string>;
   likedCount: number;
   customThemeCount: number;
@@ -44,9 +52,11 @@ interface ProfileViewProps {
   onSignOutGoogle: () => void;
   onConnectSpotify: () => void;
   onDisconnectSpotify: () => void;
-  onConnectAppleMusic: () => void;
-  onDisconnectAppleMusic: () => void;
   onPlayTrack: (track: Track) => void;
+  onResetSongDna?: (options?: {
+    clearLikes?: boolean;
+    clearFavoriteGenres?: boolean;
+  }) => void;
 }
 
 export function ProfileView({
@@ -56,9 +66,6 @@ export function ProfileView({
   spotifyStatus,
   spotifyConnecting,
   spotifyError,
-  appleStatus,
-  appleConnecting,
-  appleError,
   likedTrackIds,
   likedCount,
   customThemeCount,
@@ -74,9 +81,8 @@ export function ProfileView({
   onSignOutGoogle,
   onConnectSpotify,
   onDisconnectSpotify,
-  onConnectAppleMusic,
-  onDisconnectAppleMusic,
   onPlayTrack,
+  onResetSongDna,
 }: ProfileViewProps) {
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [bio, setBio] = useState(profile.bio);
@@ -85,6 +91,9 @@ export function ProfileView({
   const [artistsText, setArtistsText] = useState(profile.favoriteArtists.join(', '));
   const [savedToast, setSavedToast] = useState(false);
   const [copiedUri, setCopiedUri] = useState(false);
+  const [resetIncludeLikes, setResetIncludeLikes] = useState(false);
+  const [resetIncludeGenres, setResetIncludeGenres] = useState(false);
+  const [dnaResetDone, setDnaResetDone] = useState(false);
 
   const trackMap = new Map(allTracks.map((t) => [t.id, t]));
   const favoriteTracks = allTracks.filter((t) => likedTrackIds.has(t.id));
@@ -121,6 +130,18 @@ export function ProfileView({
     } catch {
       // Ignore clipboard failure
     }
+  };
+
+  const handleConfirmResetDna = () => {
+    onResetSongDna?.({
+      clearLikes: resetIncludeLikes,
+      clearFavoriteGenres: resetIncludeGenres,
+    });
+    if (resetIncludeGenres) {
+      setGenresText('');
+    }
+    setDnaResetDone(true);
+    window.setTimeout(() => setDnaResetDone(false), 3000);
   };
 
   return (
@@ -164,8 +185,8 @@ export function ProfileView({
         ))}
       </div>
 
-      {/* Integrations: Spotify, Apple Music & Firebase Cloud Sync */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      {/* Integrations: Spotify & Firebase Cloud Sync */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Spotify OAuth Card */}
         <div className="p-6 sonara-radius border border-[var(--sonara-border)] bg-[var(--sonara-surface)] flex flex-col justify-between gap-4">
           <div className="space-y-4">
@@ -226,72 +247,6 @@ export function ProfileView({
               >
                 <ExternalLink className="w-3.5 h-3.5" />
                 <span>{spotifyConnecting ? 'Authorizing...' : 'Connect Spotify'}</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Apple Music (MusicKit JS) Card */}
-        <div
-          data-testid="profile-apple-music-card"
-          className="p-6 sonara-radius border border-[var(--sonara-border)] bg-[var(--sonara-surface)] flex flex-col justify-between gap-4"
-        >
-          <div className="space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="font-display text-lg font-semibold">Apple Music</h2>
-                <p className="text-xs text-[var(--sonara-text-muted)] mt-1">
-                  {appleStatus.connected
-                    ? `Connected via MusicKit JS (${appleStatus.storefront.toUpperCase()} storefront). Library playlists and full tracks are active.`
-                    : 'Live Apple Music catalog search & AAC previews are active now. Sign in with MusicKit JS to sync your library & stream full tracks.'}
-                </p>
-              </div>
-              <Music2 className="w-5 h-5 text-[#FA243C] shrink-0" />
-            </div>
-
-            <div className="p-3 rounded-lg bg-[var(--sonara-bg)] border border-[var(--sonara-border)] space-y-1">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[var(--sonara-text-muted)]">Catalog &amp; Previews</span>
-                <span className="font-mono-tabular text-emerald-400">Active</span>
-              </div>
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[var(--sonara-text-muted)]">MusicKit Account Sync</span>
-                <span className="font-mono-tabular text-[var(--sonara-text)]">
-                  {appleStatus.connected
-                    ? 'Connected'
-                    : appleStatus.configured
-                      ? 'Ready to Sign In'
-                      : 'Needs Developer Keys'}
-                </span>
-              </div>
-            </div>
-
-            {appleError && (
-              <p role="alert" className="text-xs text-rose-400 leading-relaxed">
-                {appleError}
-              </p>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            {appleStatus.connected ? (
-              <button
-                type="button"
-                onClick={onDisconnectAppleMusic}
-                className="px-4 py-2 rounded-lg text-xs font-medium border border-[var(--sonara-border)] hover:bg-[var(--sonara-surface-elevated)] flex items-center gap-1.5"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Disconnect Apple Music</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onConnectAppleMusic}
-                disabled={appleConnecting}
-                className="px-4 py-2 rounded-lg text-xs font-medium bg-[#FA243C] text-white hover:opacity-90 disabled:opacity-50 flex items-center gap-2 whitespace-nowrap"
-              >
-                <Music2 className="w-3.5 h-3.5" />
-                <span>{appleConnecting ? 'Authorizing...' : 'Connect Apple Music'}</span>
               </button>
             )}
           </div>
@@ -482,6 +437,61 @@ export function ProfileView({
           })}
         </div>
       </div>
+
+      {/* Listening DNA & History Reset */}
+      {onResetSongDna && (
+        <div className="p-6 sonara-radius border border-[var(--sonara-border)] bg-[var(--sonara-surface)] space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h2 className="font-display text-lg font-semibold">Listening DNA &amp; History</h2>
+              <p className="text-xs text-[var(--sonara-text-muted)] mt-1">
+                Reset your recent play history ({history.length}{' '}
+                {history.length === 1 ? 'entry' : 'entries'}) to recalculate your Home genre percentages and specialized mixes from scratch.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleConfirmResetDna}
+              className="px-4 py-2 rounded-lg text-xs font-semibold border border-rose-500/40 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+            >
+              {dnaResetDone ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="text-emerald-400">Song DNA Reset</span>
+                </>
+              ) : (
+                <>
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset Song DNA</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-5 pt-3 border-t border-[var(--sonara-border)] text-xs text-[var(--sonara-text-muted)]">
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={resetIncludeLikes}
+                onChange={(e) => setResetIncludeLikes(e.target.checked)}
+                className="rounded border-[var(--sonara-border)]"
+              />
+              <span>Also clear liked songs ({likedCount})</span>
+            </label>
+
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={resetIncludeGenres}
+                onChange={(e) => setResetIncludeGenres(e.target.checked)}
+                className="rounded border-[var(--sonara-border)]"
+              />
+              <span>Also clear favorite profile genres</span>
+            </label>
+          </div>
+        </div>
+      )}
 
       {/* Favorite Tracks & Recently Played Activity */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

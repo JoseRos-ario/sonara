@@ -31,11 +31,11 @@ import {
   computeReactiveAudioFrame,
   formatDuration,
   getContrastTextForHex,
+  resolveTrackGenre,
   selectSongsOfThePeriod,
   type SpecializedGenrePlaylist,
 } from '../utils/musicLogic';
 import { searchSpotifyCatalog } from '../lib/spotifyClient';
-import { searchAppleMusicCatalog } from '../lib/appleMusicClient';
 import { ArtworkImage } from './ArtworkImage';
 
 interface HomeViewProps {
@@ -115,6 +115,9 @@ export function HomeView({
   const [savedMixIds, setSavedMixIds] = useState<Set<string>>(() => new Set());
   const [genreLoading, setGenreLoading] = useState<string | null>(null);
   const [spotifyGenreTracks, setSpotifyGenreTracks] = useState<Record<string, Track[]>>({});
+  const [liveChartEntries, setLiveChartEntries] = useState<
+    ReturnType<typeof selectSongsOfThePeriod>
+  >([]);
 
   const hour = new Date().getHours();
   const greeting =
@@ -125,20 +128,38 @@ export function HomeView({
   const progressRatio =
     currentTrack.durationSec > 0 ? Math.min(1, currentTimeSec / currentTrack.durationSec) : 0;
 
-  // Real-time genre affinity tracking from listening history, likes & profile
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/charts/weekly?period=${chartPeriod}`)
+      .then((r) => (r.ok ? r.json() : { entries: [] }))
+      .then((data) => {
+        if (cancelled) return;
+        const entries = Array.isArray(data.entries) ? data.entries : [];
+        if (entries.length > 0) {
+          onRegisterTracks(entries.map((e: { track: Track }) => e.track));
+          setLiveChartEntries(entries);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [chartPeriod, onRegisterTracks]);
+
+  // Real-time genre affinity tracking from listening history, likes & Spotify playlists
   const genreAffinities = useMemo(
-    () => computeGenreAffinities(tracks, history, likedTrackIds, favoriteGenres),
-    [tracks, history, likedTrackIds, favoriteGenres],
+    () => computeGenreAffinities(tracks, history, likedTrackIds, favoriteGenres, playlists),
+    [tracks, history, likedTrackIds, favoriteGenres, playlists],
   );
 
   // Specialized playlists generated dynamically for the user's top tracked genres
   const specializedMixes = useMemo(
-    () => buildSpecializedGenrePlaylists(tracks, genreAffinities, likedTrackIds, 4),
-    [tracks, genreAffinities, likedTrackIds],
+    () => buildSpecializedGenrePlaylists(tracks, genreAffinities, likedTrackIds, 4, playlists),
+    [tracks, genreAffinities, likedTrackIds, playlists],
   );
 
-  // Songs of the Week / Songs of the Month
-  const periodChart = useMemo(
+  // Songs of the Week / Songs of the Month (prefers live Spotify + YouTube Music chart feed)
+  const fallbackPeriodChart = useMemo(
     () =>
       selectSongsOfThePeriod(
         tracks,
@@ -147,27 +168,30 @@ export function HomeView({
         genreAffinities,
         chartPeriod,
         5,
+        playlists,
       ),
-    [tracks, history, likedTrackIds, genreAffinities, chartPeriod],
+    [tracks, history, likedTrackIds, genreAffinities, chartPeriod, playlists],
   );
+  const periodChart = liveChartEntries.length > 0 ? liveChartEntries : fallbackPeriodChart;
 
-  // Available genres ordered by user's live tracked genres first, then remaining catalog + Spotify genres
+  // Available genres ordered by user's live tracked genres first, excluding 'Spotify Mix'
   const availableGenres = useMemo(() => {
     const ordered: string[] = [];
     const seen = new Set<string>();
     const add = (g: string) => {
       const clean = g.trim();
-      if (!clean || seen.has(clean.toLowerCase())) return;
-      seen.add(clean.toLowerCase());
+      const lower = clean.toLowerCase();
+      if (!clean || lower === 'spotify mix' || lower === 'spotify library' || seen.has(lower)) {
+        return;
+      }
+      seen.add(lower);
       ordered.push(clean);
     };
     genreAffinities.forEach((a) => add(a.genre));
-    tracks.forEach((t) => {
-      if (t.genre && t.genre.toLowerCase() !== 'spotify library') add(t.genre);
-    });
+    tracks.forEach((t) => add(resolveTrackGenre(t, playlists)));
     EXTRA_SPOTIFY_GENRES.forEach(add);
     return ordered;
-  }, [genreAffinities, tracks]);
+  }, [genreAffinities, tracks, playlists]);
 
   const activeGenre =
     selectedGenre && availableGenres.some((g) => g.toLowerCase() === selectedGenre.toLowerCase())
@@ -188,35 +212,24 @@ export function HomeView({
   }, [tracks, spotifyGenreTracks, activeGenre]);
 
   const topSongsInGenre = useMemo(
-    () => buildTopSongsByGenre(mergedTracksForGenre, activeGenre, history, likedTrackIds, 6),
-    [mergedTracksForGenre, activeGenre, history, likedTrackIds],
+    () =>
+      buildTopSongsByGenre(mergedTracksForGenre, activeGenre, [], likedTrackIds, 6, playlists),
+    [mergedTracksForGenre, activeGenre, likedTrackIds, playlists],
   );
 
-  // Fetch live Apple Music or Spotify cuts for any genre chart
-  const handleLoadLiveGenreCuts = async (
-    genre: string,
-    provider: 'apple' | 'spotify' = 'apple',
-  ) => {
-    if (genreLoading === genre) return;
+  // Fetch live Spotify cuts for any genre chart
+  const handleLoadLiveGenreCuts = async (genre: string) => {
+    if (!spotifyConfigured || genreLoading === genre) return;
     setGenreLoading(genre);
     try {
-      if (provider === 'spotify' && spotifyConfigured) {
-        const res = await searchSpotifyCatalog(`genre:${genre} ${genre}`, {
-          limit: 8,
-          types: 'track',
-        });
-        if (res.tracks.length > 0) {
-          const tagged = res.tracks.map((t) => ({ ...t, genre }));
-          setSpotifyGenreTracks((prev) => ({ ...prev, [genre]: tagged }));
-          onRegisterTracks(tagged);
-        }
-      } else {
-        const res = await searchAppleMusicCatalog(`${genre} hits`, { limit: 8 });
-        if (res.tracks.length > 0) {
-          const tagged = res.tracks.map((t) => ({ ...t, genre }));
-          setSpotifyGenreTracks((prev) => ({ ...prev, [genre]: tagged }));
-          onRegisterTracks(tagged);
-        }
+      const res = await searchSpotifyCatalog(`genre:${genre} ${genre}`, {
+        limit: 8,
+        types: 'track',
+      });
+      if (res.tracks.length > 0) {
+        const tagged = res.tracks.map((t) => ({ ...t, genre }));
+        setSpotifyGenreTracks((prev) => ({ ...prev, [genre]: tagged }));
+        onRegisterTracks(tagged);
       }
     } finally {
       setGenreLoading(null);
@@ -226,6 +239,8 @@ export function HomeView({
   const attemptedGenresRef = useMemo(() => new Set<string>(), []);
 
   useEffect(() => {
+    if (!spotifyConfigured) return;
+
     const targets = new Set<string>([
       activeGenre,
       ...genreAffinities.slice(0, 4).map((g) => g.genre),
@@ -237,16 +252,12 @@ export function HomeView({
       if (attemptedGenresRef.has(key) || spotifyGenreTracks[genre]) continue;
 
       const existingCount = tracks.filter(
-        (t) => t.genre.toLowerCase() === key,
+        (t) => resolveTrackGenre(t, playlists).toLowerCase() === key,
       ).length;
       if (existingCount >= 4) continue;
 
       attemptedGenresRef.add(key);
-      const searchFn = spotifyConfigured
-        ? searchSpotifyCatalog(`genre:${genre} ${genre}`, { limit: 8, types: 'track' })
-        : searchAppleMusicCatalog(`${genre} hits`, { limit: 8 });
-
-      searchFn
+      searchSpotifyCatalog(`genre:${genre} ${genre}`, { limit: 8, types: 'track' })
         .then((res) => {
           if (res.tracks.length > 0) {
             const tagged = res.tracks.map((t) => ({ ...t, genre }));
@@ -347,7 +358,7 @@ export function HomeView({
                 layoutMode === 'neon' ? 'text-white/75' : 'text-[var(--sonara-text-muted)]'
               }`}
             >
-              {currentTrack.artist} · {currentTrack.genre} · {currentTrack.year}
+              {currentTrack.artist} · {resolveTrackGenre(currentTrack, playlists) || currentTrack.genre} · {currentTrack.year}
             </p>
 
             {preferences.widgets.showLyricsPreview && activeLyricLine && (
@@ -1072,25 +1083,16 @@ export function HomeView({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleLoadLiveGenreCuts(activeGenre, 'apple')}
-                  disabled={genreLoading === activeGenre}
-                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[var(--sonara-border)] hover:bg-[var(--sonara-surface-elevated)] text-[var(--sonara-text-muted)] hover:text-[var(--sonara-text)] transition-colors flex items-center gap-1.5"
-                >
-                  {genreLoading === activeGenre && (
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                  )}
-                  <span>Apple Music Cuts</span>
-                </button>
-
                 {spotifyConfigured && (
                   <button
                     type="button"
-                    onClick={() => void handleLoadLiveGenreCuts(activeGenre, 'spotify')}
+                    onClick={() => void handleLoadLiveGenreCuts(activeGenre)}
                     disabled={genreLoading === activeGenre}
                     className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[var(--sonara-border)] hover:bg-[var(--sonara-surface-elevated)] text-[var(--sonara-text-muted)] hover:text-[var(--sonara-text)] transition-colors flex items-center gap-1.5"
                   >
+                    {genreLoading === activeGenre && (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    )}
                     <span>Spotify Cuts</span>
                   </button>
                 )}
@@ -1254,23 +1256,25 @@ export function HomeView({
                 ? ` · Includes live catalog cuts`
                 : ''}
             </span>
-            <button
-              type="button"
-              onClick={() => void handleLoadLiveGenreCuts(activeGenre, 'apple')}
-              disabled={genreLoading === activeGenre}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium border border-[var(--sonara-border)] bg-[var(--sonara-surface)] hover:bg-[var(--sonara-surface-elevated)] transition-colors flex items-center gap-1.5"
-            >
-              {genreLoading === activeGenre ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="w-3.5 h-3.5" style={{ color: '#FA243C' }} />
-              )}
-              <span>
-                {spotifyGenreTracks[activeGenre]?.length
-                  ? `Refresh ${activeGenre} Apple Music Cuts`
-                  : `Load Live ${activeGenre} Apple Music Cuts`}
-              </span>
-            </button>
+            {spotifyConfigured && (
+              <button
+                type="button"
+                onClick={() => void handleLoadLiveGenreCuts(activeGenre)}
+                disabled={genreLoading === activeGenre}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium border border-[var(--sonara-border)] bg-[var(--sonara-surface)] hover:bg-[var(--sonara-surface-elevated)] transition-colors flex items-center gap-1.5"
+              >
+                {genreLoading === activeGenre ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" style={{ color: '#1DB954' }} />
+                )}
+                <span>
+                  {spotifyGenreTracks[activeGenre]?.length
+                    ? `Refresh ${activeGenre} Spotify Cuts`
+                    : `Load Live ${activeGenre} Spotify Cuts`}
+                </span>
+              </button>
+            )}
           </div>
         </section>
       </div>
@@ -1303,39 +1307,39 @@ export function HomeView({
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
               {playlists.slice(0, 8).map((pl) => (
-              <button
-                key={pl.id}
-                type="button"
-                role="menuitem"
-                aria-label={`${pl.name} by ${pl.curator}`}
-                tabIndex={0}
-                onClick={() => onOpenPlaylist(pl.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onOpenPlaylist(pl.id);
-                  }
-                }}
-                className="group text-left p-4 sonara-radius border border-[var(--sonara-border)] bg-[var(--sonara-surface)] hover:bg-[var(--sonara-surface-elevated)] transition-colors space-y-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-              >
-                <ArtworkImage
-                  src={pl.artworkUrl}
-                  alt={pl.name}
-                  accentHex={pl.accentHex}
-                  shape={artworkShape}
-                  className="w-full aspect-square"
-                />
-                <div className="space-y-1">
-                  <div className="font-display text-base font-semibold truncate">{pl.name}</div>
-                  <p className="text-xs text-[var(--sonara-text-muted)] line-clamp-2">
-                    {pl.description}
-                  </p>
-                  <div className="text-[11px] font-mono-tabular text-[var(--sonara-text-muted)] pt-1">
-                    {pl.curator} · {pl.totalTracks ?? pl.trackIds.length} tracks
+                <button
+                  key={pl.id}
+                  type="button"
+                  role="menuitem"
+                  aria-label={`${pl.name} by ${pl.curator}`}
+                  tabIndex={0}
+                  onClick={() => onOpenPlaylist(pl.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onOpenPlaylist(pl.id);
+                    }
+                  }}
+                  className="group text-left p-4 sonara-radius border border-[var(--sonara-border)] bg-[var(--sonara-surface)] hover:bg-[var(--sonara-surface-elevated)] transition-colors space-y-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                >
+                  <ArtworkImage
+                    src={pl.artworkUrl}
+                    alt={pl.name}
+                    accentHex={pl.accentHex}
+                    shape={artworkShape}
+                    className="w-full aspect-square"
+                  />
+                  <div className="space-y-1">
+                    <div className="font-display text-base font-semibold truncate">{pl.name}</div>
+                    <p className="text-xs text-[var(--sonara-text-muted)] line-clamp-2">
+                      {pl.description}
+                    </p>
+                    <div className="text-[11px] font-mono-tabular text-[var(--sonara-text-muted)] pt-1">
+                      {pl.curator} · {pl.totalTracks ?? pl.trackIds.length} tracks
+                    </div>
                   </div>
-                </div>
-              </button>
-            ))}
+                </button>
+              ))}
             </div>
           )}
         </section>
@@ -1405,7 +1409,7 @@ export function HomeView({
                     </button>
 
                     <span className="hidden md:inline text-xs text-[var(--sonara-text-muted)] shrink-0">
-                      {trk.genre}
+                      {resolveTrackGenre(trk, playlists) || trk.genre}
                     </span>
 
                     <span className="hidden lg:inline font-mono-tabular text-xs text-[var(--sonara-text-muted)] w-16 text-right shrink-0">
