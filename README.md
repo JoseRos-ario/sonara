@@ -1,6 +1,6 @@
 # SONARA
 
-<img width="764" height="937" alt="sonera6" src="https://github.com/user-attachments/assets/7d7ee07d-82c3-4eff-b9b7-4e42407d17fa" />
+<img width="100" height="123" alt="sonera6" src="https://github.com/user-attachments/assets/7d7ee07d-82c3-4eff-b9b7-4e42407d17fa" />
 
 
 > Modern desktop-grade music player & audio studio with a 10-band EQ, real-time frequency visualizers, Spotify integration, and customizable themes. *FULLY VIBE-CODED*
