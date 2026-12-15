@@ -1,5 +1,8 @@
 # SONARA
 
+<img width="764" height="937" alt="sonera6" src="https://github.com/user-attachments/assets/7d7ee07d-82c3-4eff-b9b7-4e42407d17fa" />
+
+
 > Modern desktop-grade music player & audio studio with a 10-band EQ, real-time frequency visualizers, Spotify integration, and customizable themes. *FULLY VIBE-CODED*
 
 SONARA is a full-stack music workstation built with React, TypeScript, Vite, and Express (running on Bun). It combines a customizable studio UI with a Web Audio API processing engine, real-time FFT visualizers, live synced lyrics, and Spotify OAuth PKCE / Web Playback SDK integration.
