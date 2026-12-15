@@ -1,6 +1,6 @@
 # SONARA
-<!-- SONARA logo by Paul Camerlo -->
-<img width="200" height="246" alt="sonera5" src="https://github.com/user-attachments/assets/5cc59beb-6369-43f4-a4f8-f60ae478e238" />
+<!-- SONARA logo (variation 6): Created by Paul Camerlo "https://github.com/Cam-PaulV" -->
+<img width="250" height="250" alt="sonera6" src="https://github.com/user-attachments/assets/d7baf35f-0842-416c-a4e0-4b0882b374ed" />
 
 
 > Modern desktop-grade music player & audio studio with a 10-band EQ, real-time frequency visualizers, Spotify integration, and customizable themes. *FULLY VIBE-CODED*
