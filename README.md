@@ -1,5 +1,5 @@
 # SONARA
-
+<!-- SONARA logo by Paul Camerlo -->
 <img width="200" height="246" alt="sonera5" src="https://github.com/user-attachments/assets/5cc59beb-6369-43f4-a4f8-f60ae478e238" />
 
 
